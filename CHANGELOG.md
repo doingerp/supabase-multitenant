@@ -24,6 +24,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `docs/branching.md`.
 - **Project pages closer to Supabase Cloud**: an icon sidebar, a page per section, and Edge Functions
   as a table with a file editor, versions and logs. The dashboard uses the same style.
+- **Deploy behind your own Nginx** (`deploy/nginx`), for a server where ports 80 and 443 are taken.
+- New projects open new tables to the API again unless "Expose new tables" is off. Supabase's template had
+  started to keep them closed. Existing projects are not changed.
+- Creating, changing or deleting a project no longer waits about 45 seconds for a gateway that is ready.
 - **ADR-0003: shared infrastructure plane, per-tenant databases.** The platform is stood up
   **once** — one gateway, one pooler, one dashboard, one imgproxy — and a new project adds only a
   database plus the services that physically cannot multiplex. This supersedes the inherited

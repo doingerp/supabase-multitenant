@@ -22,11 +22,12 @@ describe('database password', () => {
 })
 
 describe('security settings', () => {
-  it('owes the database nothing with the defaults', () => {
+  it('opens new tables to the API with the defaults, whatever the template does', () => {
     const env = securityEnv()
     expect(env.PGRST_DB_SCHEMAS).toBe(DEFAULT_API_SCHEMAS)
-    expect(env[SECURITY_PENDING_KEY]).toBe('false')
-    expect(pendingSecuritySql(env)).toBe('')
+    const sql = pendingSecuritySql(env)
+    expect(sql).toContain('for role postgres in schema public grant all on tables to anon, authenticated, service_role')
+    expect(sql).not.toMatch(/revoke|event trigger/)
   })
 
   it('exposes nothing when the Data API is off', () => {
@@ -38,7 +39,7 @@ describe('security settings', () => {
   it('revokes default grants when new tables are not exposed', () => {
     const sql = pendingSecuritySql(securityEnv({ exposeNewTables: false }))
     expect(sql).toContain('for role postgres in schema public revoke all on tables from anon, authenticated')
-    expect(sql).not.toContain('event trigger')
+    expect(sql).not.toMatch(/ grant |event trigger/)
   })
 
   it('installs the RLS trigger when asked', () => {

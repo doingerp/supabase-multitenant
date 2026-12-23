@@ -1,0 +1,100 @@
+# The panel behind an Nginx you already run. Nothing here uses port 80 or 443: Nginx sends the panel's
+# and the projects' host names to 127.0.0.1:18443. See README.md.
+name: supabase-multitenant
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: supabase_multitenant
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first}
+      POSTGRES_DB: supabase_multitenant
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [panel]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supabase_multitenant"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  panel:
+    image: supabase-multitenant-panel:local
+    build:
+      context: ../..
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      gateway-init: { condition: service_completed_successfully }
+    environment:
+      SUPABASE_MULTITENANT_MODE: production
+      DATABASE_URL: postgresql://supabase_multitenant:${POSTGRES_PASSWORD}@db:5432/supabase_multitenant
+      AUTH_SECRET: ${AUTH_SECRET:?run ./setup.sh first}
+      AUTH_TRUST_HOST: "true"
+      AUTH_URL: https://${PANEL_HOST:?run ./setup.sh first}
+      NEXTAUTH_URL: https://${PANEL_HOST}
+      APP_URL: https://${PANEL_HOST}
+      SHARED_GATEWAY_BASIC_AUTH: ${SHARED_GATEWAY_BASIC_AUTH:?run ./setup.sh first}
+      DATA_PATH: /data
+      TRAEFIK_DYNAMIC_PATH: /data/traefik/dynamic
+    volumes:
+      # The same path on both sides: the panel starts projects whose files Docker opens on the host.
+      - /data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [panel]
+
+  # Reads the route file the panel writes for each project, so Nginx needs one site for all of them.
+  router:
+    image: traefik:v3.6
+    restart: unless-stopped
+    depends_on: [panel]
+    command:
+      - --entrypoints.http.address=:80
+      - --entrypoints.https.address=:443
+      - --entrypoints.https.forwardedheaders.trustedips=10.0.2.1/32
+      - --providers.file.directory=/dynamic
+      - --providers.file.watch=true
+      - --log.level=ERROR
+    ports:
+      - "127.0.0.1:18443:443"
+    volumes:
+      - /data/traefik/dynamic:/dynamic:ro
+    networks: [panel]
+
+  # Makes the folders and the empty configuration the gateway needs to start. Keeps existing ones.
+  gateway-init:
+    image: postgres:16-alpine
+    network_mode: none
+    entrypoint: ["sh", "/init.sh"]
+    volumes:
+      - /data:/data
+      - ./gateway-init.sh:/init.sh:ro
+
+  # One gateway for all projects. The panel finds it by this name.
+  gateway:
+    image: envoyproxy/envoy:v1.39.6
+    container_name: smbt-shared-gateway
+    restart: unless-stopped
+    user: "0:0"
+    depends_on:
+      gateway-init: { condition: service_completed_successfully }
+    command: --config-path /etc/envoy/envoy.yaml --log-level warn
+    ports:
+      # An address that only exists on this server. The panel expects exactly this one.
+      - "10.0.2.1:11130-11149:8100-8119"
+    volumes:
+      - /data/shared/gateway/envoy:/etc/envoy:ro
+      - /data/shared/gateway/admin:/run/envoy-admin
+    networks: [gateway]
+
+networks:
+  panel:
+    ipam:
+      config: [{ subnet: 10.0.2.0/24, gateway: 10.0.2.1 }]
+  gateway:
+    ipam:
+      config: [{ subnet: 10.0.3.0/24 }]
+
+volumes:
+  postgres_data:

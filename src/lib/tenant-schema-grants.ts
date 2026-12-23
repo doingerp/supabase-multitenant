@@ -10,15 +10,14 @@ import { tenantContainerName } from './gateway'
  * `permission denied for schema public` — a permission the customer cannot fix from where they are
  * standing (they have no psql). A project created by the panel should never be in that state, so the
  * grants are reconciled on deploy the same way the database password is.
+ *
+ * Access to tables made later is the owner's choice and is set in `new-project-options.ts`.
  */
 export const PUBLIC_SCHEMA_GRANTS = `grant usage on schema public to anon, authenticated, service_role;
 grant all on schema public to postgres, supabase_admin;
 grant all on all tables in schema public to postgres, anon, authenticated, service_role;
 grant all on all sequences in schema public to postgres, anon, authenticated, service_role;
 grant all on all functions in schema public to postgres, anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to postgres, anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to postgres, anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to postgres, anon, authenticated, service_role;
 `
 
 /** The one question worth asking before running the grants: can `postgres` create in `public`? */

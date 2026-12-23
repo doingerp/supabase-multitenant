@@ -2,7 +2,8 @@
  * What the New Project dialog lets an owner choose, and how each choice reaches the database.
  *
  * The defaults are what a project gets without asking: Data API on, new tables granted to the API
- * roles, no automatic RLS. A project that keeps all defaults needs no extra SQL.
+ * roles, no automatic RLS. Table access is always written to the database, because Supabase's own
+ * template has changed its default: it now keeps new tables closed.
  */
 
 export interface SecurityOptions {
@@ -45,18 +46,20 @@ export function securityEnv(options: SecurityOptions = {}): Record<string, strin
     [DATA_API_KEY]: String(dataApi),
     [EXPOSE_KEY]: String(expose),
     [AUTO_RLS_KEY]: String(autoRls),
-    [SECURITY_PENDING_KEY]: String(!dataApi || !expose || autoRls),
+    [SECURITY_PENDING_KEY]: 'true',
   }
 }
 
-const REVOKE_DEFAULTS = ['postgres', 'supabase_admin']
-  .flatMap((role) =>
-    ['tables', 'sequences', 'functions'].map(
-      (kind) =>
-        `alter default privileges for role ${role} in schema public revoke all on ${kind} from anon, authenticated, service_role;`
+/** Whether the API roles can use tables, sequences and functions made in `public` from now on. */
+const defaultPrivileges = (verb: 'grant' | 'revoke') =>
+  ['postgres', 'supabase_admin']
+    .flatMap((role) =>
+      ['tables', 'sequences', 'functions'].map(
+        (kind) =>
+          `alter default privileges for role ${role} in schema public ${verb} all on ${kind} ${verb === 'grant' ? 'to' : 'from'} anon, authenticated, service_role;`
+      )
     )
-  )
-  .join('\n')
+    .join('\n')
 
 const AUTO_RLS_SQL = `create or replace function public.rls_auto_enable()
 returns event_trigger
@@ -88,7 +91,7 @@ export function pendingSecuritySql(env: Record<string, string | undefined>): str
   if (env[SECURITY_PENDING_KEY] !== 'true') return ''
   const parts: string[] = []
   if (env[DATA_API_KEY] === 'false') parts.push(`create schema if not exists ${DISABLED_API_SCHEMA};`)
-  if (env[EXPOSE_KEY] === 'false') parts.push(REVOKE_DEFAULTS)
+  parts.push(defaultPrivileges(env[EXPOSE_KEY] === 'false' ? 'revoke' : 'grant'))
   // Last, so a failure earlier in the script leaves no half-configured trigger behind.
   if (env[AUTO_RLS_KEY] === 'true') parts.push(AUTO_RLS_SQL)
   return parts.join('\n')

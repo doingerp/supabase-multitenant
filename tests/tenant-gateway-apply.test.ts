@@ -111,3 +111,20 @@ describe('admin mount pre-flight (#165)', () => {
     expect(adminMountReady('not json')).toBe(false)
   })
 })
+
+describe('parseConfigDump', () => {
+  it('finds active clusters and listeners where Envoy puts them', async () => {
+    const { parseConfigDump } = await import('@/lib/tenant-gateway-apply')
+    const state = parseConfigDump(
+      JSON.stringify({
+        configs: [
+          { '@type': 'type.googleapis.com/envoy.admin.v3.BootstrapConfigDump' },
+          { dynamic_active_clusters: [{ cluster: { name: 'shop-auth' } }] },
+          { dynamic_listeners: [{ name: 'supabase-shop', active_state: {} }, { name: 'warming', warming_state: {} }] },
+        ],
+      })
+    )
+    expect([...state.clusters]).toEqual(['shop-auth'])
+    expect([...state.listeners]).toEqual(['supabase-shop'])
+  })
+})

@@ -1,0 +1,11 @@
+.git
+.next
+node_modules
+.env
+.env.*
+**/.env
+supabase-core
+supabase-projects
+backups
+traefik
+tsconfig.tsbuildinfo

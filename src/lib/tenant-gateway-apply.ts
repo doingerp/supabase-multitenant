@@ -24,6 +24,7 @@ import { buildSharedGateway, type TenantGatewayInput } from './gateway'
 import { getCoreBasePath } from './paths'
 import {
   TENANT_LISTENER_PORT_BASE,
+  TENANT_PUBLISHED_PORT_BASE,
   apiHostFor,
   platformBaseDomain,
   slotFromEnv,
@@ -341,18 +342,27 @@ export function gatewayAdminRequest(pathname: string, timeoutMs = 2000): Promise
   })
 }
 
+/** The clusters and listeners in use, from Envoy's `/config_dump`, which nests them by kind. */
+export function parseConfigDump(body: string): AdminConfig {
+  const dump = JSON.parse(body) as {
+    configs?: Array<{
+      dynamic_active_clusters?: Array<{ cluster?: { name?: string } }>
+      dynamic_listeners?: Array<{ name?: string; active_state?: unknown }>
+    }>
+  }
+  const configs = dump.configs ?? []
+  return {
+    clusters: new Set(configs.flatMap((c) => (c.dynamic_active_clusters ?? []).flatMap((d) => d.cluster?.name ?? []))),
+    // One without an active state is still warming up and does not answer yet.
+    listeners: new Set(
+      configs.flatMap((c) => (c.dynamic_listeners ?? []).flatMap((d) => (d.active_state ? (d.name ?? []) : [])))
+    ),
+  }
+}
+
 async function readGatewayAdmin(): Promise<AdminConfig | null> {
   try {
-    const body = await gatewayAdminRequest('/config_dump')
-    const dump = JSON.parse(body) as { configs?: Array<{ '@type'?: string; name?: string }> }
-    const clusters = new Set<string>()
-    const listeners = new Set<string>()
-    for (const config of dump.configs ?? []) {
-      if (!config.name) continue
-      if (config['@type']?.includes('Cluster')) clusters.add(config.name)
-      if (config['@type']?.includes('Listener')) listeners.add(config.name)
-    }
-    return { clusters, listeners }
+    return parseConfigDump(await gatewayAdminRequest('/config_dump'))
   } catch {
     return null
   }
@@ -563,7 +573,9 @@ export async function syncSharedGateway(): Promise<{
 
   const ports = await writeGatewayConfig(joined)
   await reloadGateway()
-  const notListening = await waitForGatewayPorts(Object.values(ports))
+  // The panel is not on the gateway's network, so it checks the ports published on the host.
+  const published = Object.values(ports).map((port) => port - TENANT_LISTENER_PORT_BASE + TENANT_PUBLISHED_PORT_BASE)
+  const notListening = await waitForGatewayPorts(published)
   if (notListening.length > 0) {
     console.error(`Gateway sync: listeners not ready after 15s on ports ${notListening.join(', ')}`)
   }
