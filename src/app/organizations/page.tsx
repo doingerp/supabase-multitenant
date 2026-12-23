@@ -18,7 +18,7 @@ export default async function OrganizationsPage() {
   const organizations = await prisma.organization.findMany({
     where: { OR: [{ ownerId: user.id }, { members: { some: { userId: user.id } } }] },
     orderBy: { createdAt: 'asc' },
-    include: { _count: { select: { projects: true, members: true } } },
+    include: { _count: { select: { projects: { where: { branch: null } }, members: true } } },
   })
 
   return (

@@ -17,7 +17,7 @@ export default async function OrgPage({ params }: { params: Promise<{ orgId: str
   const org = await prisma.organization.findFirst({
     where: { id: orgId, OR: [{ ownerId: user.id }, { members: { some: { userId: user.id } } }] },
     include: {
-      projects: { orderBy: { createdAt: 'desc' } },
+      projects: { where: { branch: null }, orderBy: { createdAt: 'desc' } },
       _count: { select: { members: true } },
     },
   })

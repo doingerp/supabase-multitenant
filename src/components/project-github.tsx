@@ -8,6 +8,7 @@ interface Connection {
   directory: string
   publicKey: string
   active: boolean
+  prBranches: boolean
 }
 
 interface Deployment {
@@ -114,6 +115,11 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
     setSecret(null)
     setPlan(null)
     await load()
+  }
+
+  async function setPrBranches(prBranches: boolean) {
+    const j = await send('pr', '', 'PATCH', { prBranches })
+    if (j) setConnection(j.connection)
   }
 
   async function check() {
@@ -256,6 +262,25 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
             <button className={PLAIN} disabled={!!busy || running} onClick={() => void check()}>
               {busy === 'check' ? 'Reading the repository…' : 'Check repository'}
             </button>
+
+            {canConnect && connection.active && (
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={connection.prBranches}
+                  disabled={!!busy}
+                  onChange={(e) => void setPrBranches(e.target.checked)}
+                />
+                <span>
+                  Make a branch for every pull request into {connection.branch}
+                  <span className="block text-xs text-muted-foreground">
+                    Removed when the pull request closes. The webhook must also send the pull request event. Pull
+                    requests from forks are ignored.
+                  </span>
+                </span>
+              </label>
+            )}
 
             {plan && (
               <div className="space-y-3 rounded-md border border-border p-4 text-sm">

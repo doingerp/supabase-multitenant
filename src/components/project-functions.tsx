@@ -52,6 +52,8 @@ function describeOrigin(v: Version): string {
   if (v.origin === 'restore') return `restored from v${v.restoredFrom}`
   if (v.origin === 'github') return `deployed from GitHub, commit ${v.commitSha?.slice(0, 7)}`
   if (v.origin === 'mcp') return 'deployed over MCP'
+  if (v.origin === 'copy') return 'copied from the parent project'
+  if (v.origin === 'merge') return 'merged from a branch'
   if (v.origin === 'existing') return 'found on the server'
   return 'deployed'
 }

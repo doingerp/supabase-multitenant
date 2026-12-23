@@ -66,17 +66,18 @@ Supabase's own `@supabase/mcp-server-supabase` package, so they are named as on 
 | --- | --- |
 | `read` | get an organization, list organizations and projects, project URL and anon key, list functions |
 | `write` | also read, deploy and delete functions; list, read and restore versions |
-| `admin` | also create, pause and resume projects; SQL, migrations, tables, extensions and logs |
+| `admin` | also create, pause and resume projects; create, merge and delete [branches](branching.md); SQL, migrations, tables, extensions and logs |
 
 - **Limit a token to one project** when you create it. It then works only on this endpoint and only
-  for that project, whatever the client asks. Use this for a coding agent.
+  for that project and its branches, whatever the client asks. Use this for a coding agent. To work on a
+  branch, add a second connection with `?project_ref=<the branch's project_ref>`.
 - `?project_ref=<slug>` and `?read_only=true` in the URL narrow a connection further. The client
   chooses those, so they prevent mistakes; they are not a security boundary.
 - A function can have several text files. The entrypoint is `index.ts`; shared code is named
   `../_shared/<file>`.
 - JWT checking for functions is a project-wide setting (`FUNCTIONS_VERIFY_JWT`, off by default), so a
   deployed function is public unless it checks authorization itself. The deploy result says so.
-- Not offered yet, compared with Supabase Cloud: branches, advisors, TypeScript types, docs search,
+- Not offered yet, compared with Supabase Cloud: resetting or rebasing a branch, advisors, TypeScript types, docs search,
   function secrets.
 - SQL runs as `postgres` in one transaction. `VACUUM` and `CREATE INDEX CONCURRENTLY` are refused, and
   `postgres` cannot create new schemas in a project database.

@@ -5,6 +5,8 @@ import { z } from 'zod'
 
 import { recordAudit } from './access'
 import { scopeSatisfies, type ApiTokenScope, type PlatformActor } from './api-tokens'
+import { createBranch, deleteBranch, listBranches, loadBranch, requestMerge } from './branches'
+import { planMerge } from './branch-merge'
 import { prisma } from './db'
 import { listFunctions, readFunctionFiles, restartFunctionsRuntime, type DeployedFunction } from './edge-functions'
 import {
@@ -61,6 +63,10 @@ export const TOOL_SCOPES: Record<string, ApiTokenScope> = {
   create_project: 'admin',
   pause_project: 'admin',
   restore_project: 'admin',
+  list_branches: 'admin',
+  create_branch: 'admin',
+  merge_branch: 'admin',
+  delete_branch: 'admin',
 }
 
 /** Refused, and hidden, when the connection asks for read-only. */
@@ -72,10 +78,17 @@ const WRITE_TOOLS = new Set([
   'create_project',
   'pause_project',
   'restore_project',
+  'create_branch',
+  'merge_branch',
+  'delete_branch',
 ])
 
 /** Tools defined here. `create_project` replaces the package's, which asks for a cloud region and cost. */
 const OWN_TOOLS = new Set([
+  'list_branches',
+  'create_branch',
+  'merge_branch',
+  'delete_branch',
   'create_project',
   'delete_edge_function',
   'list_edge_function_versions',
@@ -201,7 +214,7 @@ export function createPanelMcpServer(ctx: McpContext): Server {
 
   async function projectRows(ref?: string) {
     const rows = await prisma.project.findMany({
-      where: ref ? { OR: [{ slug: ref }, { id: ref }] } : undefined,
+      where: ref ? { OR: [{ slug: ref }, { id: ref }] } : { branch: null }, // see list_branches
       orderBy: { createdAt: 'asc' },
       include: { organization: { select: { slug: true } } },
     })
@@ -416,6 +429,76 @@ export function createPanelMcpServer(ctx: McpContext): Server {
           },
         },
       }),
+      list_branches: {
+        description:
+          "Lists a project's branches and their status: creating, ready, failed, merging, paused or deleting. Use a branch's project_ref as the project to work on it. A connection limited to one project needs a second one with ?project_ref=<project_ref>.",
+        parameters: target,
+        outputSchema: any,
+        annotations: { title: 'List branches', ...hints(true, false) },
+        execute: async (args) => {
+          const project = await projectOf(args)
+          const branches = await listBranches(project.id)
+          return {
+            branches: branches.map((b) => ({
+              id: b.id,
+              name: b.name,
+              project_ref: b.slug,
+              parent_project_ref: project.slug,
+              git_branch: b.gitBranch,
+              status: b.status,
+              message: b.error,
+              created_at: b.createdAt,
+            })),
+          }
+        },
+      },
+      create_branch: {
+        description:
+          "Makes a branch: a separate project with the same tables, policies and functions, its own keys, and none of the project's rows. Use it to test changes safely. It takes a few minutes: call list_branches, waiting between checks, until its status is ready. Make database changes on the branch with apply_migration, because only migrations and functions are merged. A project can have 3 active branches.",
+        parameters: target.extend({ name: z.string().describe('Name of the branch') }),
+        outputSchema: any,
+        annotations: { title: 'Create branch', ...hints(false, false) },
+        execute: async (args) => {
+          const project = await projectOf(args)
+          const branch = await createBranch(project.id, { name: args.name }, author)
+          await audit(project, 'project.branch.create', { name: branch.name })
+          return { id: branch.id, name: branch.name, status: branch.status }
+        },
+      },
+      merge_branch: {
+        description:
+          "Applies a branch's new migrations and changed functions to the project, after a backup, and then DELETES the branch. Call it first without plan_hash: it only returns what would change. Show that to the user, and call again with the plan_hash once they agree. The merge runs in the background: the branch disappears from list_branches when it worked, and shows a message there when it failed.",
+        parameters: target.extend({
+          branch_id: z.string(),
+          plan_hash: z.string().optional().describe('From the first call. Leave out to see what would change.'),
+        }),
+        outputSchema: any,
+        annotations: { title: 'Merge branch', ...hints(false, true) },
+        execute: async (args) => {
+          const project = await projectOf(args)
+          const branch = await loadBranch(project.id, args.branch_id as string)
+          if (!args.plan_hash) {
+            const { hash, ...changes } = await planMerge(branch.id)
+            return { plan_hash: hash, ...changes }
+          }
+          await requestMerge(branch, args.plan_hash as string, author)
+          await audit(project, 'project.branch.merge', { name: branch.name })
+          return { status: 'merging' }
+        },
+      },
+      delete_branch: {
+        description: 'Deletes a branch with its database, functions and keys. The project it came from is not touched.',
+        parameters: target.extend({ branch_id: z.string() }),
+        outputSchema: any,
+        annotations: { title: 'Delete branch', ...hints(false, true) },
+        execute: async (args) => {
+          const project = await projectOf(args)
+          const branch = await loadBranch(project.id, args.branch_id as string)
+          await deleteBranch(branch)
+          await audit(project, 'project.branch.delete', { name: branch.name })
+          return { success: true }
+        },
+      },
       list_edge_function_versions: {
         description: "Lists a function's saved versions, newest first. Without a function, lists deleted functions that can be restored.",
         parameters: list,

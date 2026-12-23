@@ -17,6 +17,7 @@ Open the project, then **GitHub**. You need permission to edit the project, depl
 1. Enter the repository, branch and folder.
 2. Add the key shown to the repository under **Settings, Deploy keys**, without write access.
 3. Add the webhook under **Settings, Webhooks**: content type `application/json`, just the push event.
+   Add the pull request event too if you want a [branch](branching.md) per pull request.
 4. **Check repository** shows what would run. **Deploy this commit** runs it. Pushes deploy by
    themselves only after this first deploy succeeds.
 

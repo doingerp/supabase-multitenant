@@ -13,7 +13,7 @@ interface RouteContext {
 }
 
 /** What may leave the server: never the private key or the webhook secret. */
-const PUBLIC = { repository: true, branch: true, directory: true, publicKey: true, active: true, createdAt: true }
+const PUBLIC = { repository: true, branch: true, directory: true, publicKey: true, active: true, prBranches: true, createdAt: true }
 
 /** GET: the connection and its newest deployments. */
 export async function GET(request: NextRequest, { params }: RouteContext) {
@@ -39,6 +39,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       branch: parseBranch(body?.branch ?? 'main'),
       directory: parseDirectory(body?.directory ?? 'supabase'),
     }
+    if (await prisma.projectBranch.findUnique({ where: { projectId: id }, select: { id: true } })) {
+      throw new GithubError('This project is a branch. Connect the repository to its parent.')
+    }
     const webhookSecret = randomBytes(32).toString('hex')
     const connection = await prisma.projectRepository
       .create({
@@ -61,6 +64,32 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       metadata: input,
     })
     return NextResponse.json({ connection, webhookSecret }, { status: 201 })
+  } catch (error) {
+    return githubFailure(error)
+  }
+}
+
+/** PATCH { prBranches }: turn branches for pull requests on or off. */
+export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params
+  const auth = await requireGithubAccess(request, id, 'project:update')
+  if ('response' in auth) return auth.response
+  try {
+    const body = await request.json().catch(() => null)
+    if (typeof body?.prBranches !== 'boolean') throw new GithubError('prBranches must be true or false')
+    const repo = await loadRepository(id)
+    const { prBranches } = body as { prBranches: boolean }
+    const connection = await prisma.projectRepository.update({ where: { id: repo.id }, data: { prBranches }, select: PUBLIC })
+    await recordAudit({
+      action: 'project.github.pr_branches',
+      organizationId: auth.project.organizationId,
+      actorId: auth.session.user.id,
+      actorEmail: auth.session.user.email,
+      targetType: 'project',
+      targetId: id,
+      metadata: { prBranches },
+    })
+    return NextResponse.json({ connection })
   } catch (error) {
     return githubFailure(error)
   }

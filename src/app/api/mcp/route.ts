@@ -30,9 +30,10 @@ async function handle(request: Request): Promise<Response> {
     if (ref || actor.projectId) {
       const project = await prisma.project.findFirst({
         where: ref ? { OR: [{ slug: ref }, { id: ref }] } : { id: actor.projectId as string },
-        select: { id: true, slug: true },
+        select: { id: true, slug: true, branch: { select: { parentId: true } } },
       })
-      if (actor.projectId && project?.id !== actor.projectId) {
+      // A token for a project also opens that project's branches.
+      if (actor.projectId && project?.id !== actor.projectId && project?.branch?.parentId !== actor.projectId) {
         return refuse(403, 'This token is limited to another project')
       }
       if (!project) return refuse(404, 'No such project')

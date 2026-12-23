@@ -29,7 +29,7 @@ export async function backupPass(intervalMs: number): Promise<void> {
   running = true
   try {
     const projects = await prisma.project.findMany({
-      where: { status: 'active' },
+      where: { status: 'active', branch: null }, // branches are disposable
       select: { id: true, slug: true },
     })
     const latest = await prisma.projectBackup.groupBy({

@@ -207,6 +207,22 @@ begin
 end
 $$;
 
+-- Branches: visible to whoever can see the parent project.
+do $$
+begin
+  if to_regclass('public.project_branches') is not null then
+    alter table public.project_branches enable row level security;
+    drop policy if exists project_scoped_read on public.project_branches;
+    create policy project_scoped_read on public.project_branches for select
+      using (public.is_project_visible("parentId"));
+    drop policy if exists project_scoped_write on public.project_branches;
+    create policy project_scoped_write on public.project_branches for all
+      using (public.is_project_visible("parentId"))
+      with check (public.is_project_visible("parentId"));
+  end if;
+end
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Everything else: no policy, therefore no access for the restricted role.
 --

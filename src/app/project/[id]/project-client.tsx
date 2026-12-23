@@ -4,6 +4,7 @@ import { ProjectConnect } from '@/components/project-connect'
 import { RequestActivityChart } from '@/components/request-activity'
 import type { RequestActivity } from '@/lib/project-requests'
 import { ProjectFunctions } from '@/components/project-functions'
+import { ProjectBranches } from '@/components/project-branches'
 import { ProjectGithub } from '@/components/project-github'
 import { ProjectServices, ProjectStorage } from '@/components/project-storage'
 import { ProjectLogs } from '@/components/project-logs'
@@ -51,6 +52,7 @@ const SECTIONS = [
   ['backups', 'Backups', 'Copies of the database. Taken every day, and before a deploy from GitHub changes it.'],
   ['storage', 'Storage', 'Files and buckets of this project.'],
   ['functions', 'Edge Functions', 'Deploy edge functions to handle complex business logic.'],
+  ['branches', 'Branches', 'Test changes on a copy of this project, then merge them.'],
   ['github', 'GitHub', 'Apply migrations and deploy functions when you push to a repository.'],
   ['logs', 'Logs', "What this project's services wrote."],
   ['reports', 'Reports', 'What this project uses.'],
@@ -76,6 +78,7 @@ function humanBytes(value: number | string | null): string {
 export function ProjectClient({
   project,
   organization,
+  parent,
   permissions,
   requestActivity,
   studioBaseUrl,
@@ -86,6 +89,8 @@ export function ProjectClient({
 }: {
   project: Project
   organization: { id: string; name: string } | null
+  /** The project this one is a branch of. */
+  parent: { id: string; name: string } | null
   permissions: string[]
   requestActivity: RequestActivity | null
   studioBaseUrl: string | null
@@ -118,7 +123,8 @@ export function ProjectClient({
   const visible = SECTIONS.filter(([id]) => {
     if (id === 'backups') return can('backup:read')
     if (id === 'functions' || id === 'logs') return can('project:deploy')
-    if (id === 'github') return can('project:deploy') && can('db:sql')
+    // A branch has no branches or repository of its own.
+    if (id === 'github' || id === 'branches') return !parent && can('project:deploy') && can('db:sql')
     if (id === 'reports') return can('analytics:read')
     return true
   })
@@ -598,7 +604,10 @@ export function ProjectClient({
       {section === 'functions' && can('project:deploy') && (
         <ProjectFunctions projectId={project.id} apiUrl={publicUrl} />
       )}
-      {section === 'github' && can('project:deploy') && can('db:sql') && (
+      {section === 'branches' && !parent && can('project:deploy') && can('db:sql') && (
+        <ProjectBranches projectId={project.id} />
+      )}
+      {section === 'github' && !parent && can('project:deploy') && can('db:sql') && (
         <ProjectGithub projectId={project.id} canConnect={can('project:update')} />
       )}
       {section === 'logs' && can('project:deploy') && <ProjectLogs projectId={project.id} />}

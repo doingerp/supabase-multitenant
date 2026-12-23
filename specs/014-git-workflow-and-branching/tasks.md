@@ -1,6 +1,6 @@
 # Tasks: Function Versions, MCP, GitHub and Branching
 
-**Input**: [`spec.md`](spec.md). US1 to US3 are broken down; the other stories get tasks after their open questions are answered.
+**Input**: [`spec.md`](spec.md). All stories are broken down.
 
 ## User Story 1 - Function versions
 
@@ -32,3 +32,15 @@
 - [x] T020 [US3] GitHub page in the project
 - [x] T021 [US3] Unit tests, plus a browser run with real git, Supabase Postgres and the edge runtime
 - [ ] T022 [US3] A real push from GitHub deploys on the deployed system
+
+## User Story 4 - Branching
+
+- [x] T023 [US4] `ProjectBranch` model, with row-level policies
+- [x] T024 [US4] Copy a project's structure without rows: `src/lib/tenant-clone.ts`
+- [x] T025 [US4] Create and delete, with the limit of 3 active: `src/lib/branches.ts`, `src/lib/branch-limit.ts`
+- [x] T026 [US4] Reviewed merge with a checked backup: `src/lib/branch-merge.ts`, `src/lib/deploy-backup.ts`
+- [x] T027 [US4] API routes and the Branches page
+- [x] T028 [US4] Pull request and git branch deploys through the webhook
+- [x] T029 [US4] MCP tools to list, create, merge and delete branches
+- [x] T030 [US4] Unit tests, plus a browser run with real projects
+- [ ] T031 [US4] Acceptance test on the deployed system

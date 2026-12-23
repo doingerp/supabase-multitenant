@@ -114,6 +114,9 @@ model Project {
   apiTokens       ApiToken[]
   repository      ProjectRepository?
   deployments     ProjectDeployment[]
+  // Set when this project is itself a branch of another one.
+  branch          ProjectBranch?  @relation("BranchProject")
+  branches        ProjectBranch[] @relation("BranchParent")
   backups         ProjectBackup[]
 
   @@map("projects")
@@ -336,7 +339,7 @@ model ProjectFunctionVersion {
   otherFiles     Json?    // name -> content, for functions with more files
   sha256         String
   sizeBytes      Int
-  origin         String   @default("panel") // panel | mcp | github | restore | existing (found on disk)
+  origin         String   @default("panel") // panel | mcp | github | restore | copy (from a branch's parent) | merge | existing (on disk)
   restoredFrom   Int?
   commitSha      String?  // deployed from GitHub
   createdById    String?
@@ -362,6 +365,8 @@ model ProjectRepository {
   webhookSecret String
   // Pushes deploy only after a person has reviewed and run the first deploy.
   active        Boolean   @default(false)
+  // Make a branch for every pull request into `branch`, and remove it when that closes.
+  prBranches    Boolean   @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -373,13 +378,16 @@ model ProjectDeployment {
   projectId     String
   project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  trigger       String    // push | manual
+  trigger       String    // push | manual | merge
   status        String    @default("queued") // queued | running | succeeded | failed
   repository    String
   branch        String
   commitSha     String?
   commitMessage String?
   log           String    @default("")
+  // merge: the branch, and the plan a person reviewed.
+  branchId      String?
+  planHash      String?
   actorId       String?
   actorEmail    String?
   createdAt     DateTime  @default(now())
@@ -387,6 +395,31 @@ model ProjectDeployment {
 
   @@index([projectId, createdAt])
   @@map("project_deployments")
+}
+
+// A branch: a project of its own with a copy of the parent's structure (spec 014 US4).
+model ProjectBranch {
+  id             String   @id @default(uuid())
+  parentId       String
+  parent         Project  @relation("BranchParent", fields: [parentId], references: [id], onDelete: Cascade)
+  // Null until the branch's project exists.
+  projectId      String?  @unique
+  project        Project? @relation("BranchProject", fields: [projectId], references: [id], onDelete: Cascade)
+
+  name           String
+  gitBranch      String?  // deploys pushes to this git branch
+  prNumber       Int?     // made for this pull request, and removed with it
+  status         String   @default("creating") // creating | ready | failed | merging | deleting
+  error          String?
+  // Function name -> hash when the branch was made, to tell which functions it changed.
+  baseFunctions  Json     @default("{}")
+  seeded         Boolean  @default(false)
+  createdById    String?
+  createdByEmail String?
+  createdAt      DateTime @default(now())
+
+  @@unique([parentId, name])
+  @@map("project_branches")
 }
 
 model TeamMember {

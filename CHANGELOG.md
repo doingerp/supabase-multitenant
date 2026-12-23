@@ -18,6 +18,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Deploy from GitHub** (spec 014 US3). A push applies new `supabase/migrations` and deploys
   `supabase/functions`, after a backup. Functions can now have several files and shared code. Adds the
   tables `project_repositories` and `project_deployments`. See `docs/github.md`.
+- **Branches** (spec 014 US4). A branch is a separate project with the same tables, policies and functions
+  and none of the rows, made by hand, by an AI agent or by a pull request. Merging applies its migrations
+  and functions after a backup. 3 active branches per project. Adds the table `project_branches`. See
+  `docs/branching.md`.
 - **Project pages closer to Supabase Cloud**: an icon sidebar, a page per section, and Edge Functions
   as a table with a file editor, versions and logs. The dashboard uses the same style.
 - **ADR-0003: shared infrastructure plane, per-tenant databases.** The platform is stood up

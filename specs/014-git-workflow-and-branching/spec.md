@@ -4,7 +4,7 @@
 
 **Feature Directory**: `specs/014-git-workflow-and-branching/`
 **Created**: 2026-12-23
-**Status**: Approved by the owner on 2026-12-23. US1, US2 and US3 are built and tested locally on `feat/function-versions`, not yet deployed; US4 is not started.
+**Status**: Approved by the owner on 2026-12-23. All four stories are built and tested locally on `feat/function-versions`, not yet deployed.
 **Authority**: `.specify/memory/constitution.md`, ADR-0003
 **Input**: Owner request: "supabase branching, edge function create through UI and through MCP, GitHub integration and version control. No problem if it is for one server."
 
@@ -117,6 +117,6 @@ Creating a branch, by hand or by opening a pull request, starts a small project 
 - GitHub is reached with a webhook and a read-only deploy key per repository (decided 2026-12-23), not a GitHub App: nothing to register, and each key opens one repository.
 - JWT checking for functions is per project, as in self-hosted Supabase, not per function.
 
-## Open questions
+## Decisions
 
-- US4: the default limit for active branches.
+- US4: 3 active branches per project; paused ones do not count (owner, 2026-12-23).

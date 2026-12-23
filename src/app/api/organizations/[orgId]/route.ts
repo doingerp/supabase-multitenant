@@ -25,12 +25,12 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     const org = await prisma.organization.findUnique({
       where: { id: orgId },
-      include: { _count: { select: { projects: true, members: true } } },
+      include: { _count: { select: { projects: { where: { branch: null } }, members: true } } },
     })
     if (!org) return NextResponse.json({ error: 'Organization not found' }, { status: 404 })
 
     const projects = await prisma.project.findMany({
-      where: { organizationId: orgId },
+      where: { organizationId: orgId, branch: null },
       select: { id: true, name: true, slug: true, status: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
     })
@@ -120,7 +120,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     if (auth.response) return auth.response
 
     const projects = await prisma.project.findMany({
-      where: { organizationId: orgId },
+      where: { organizationId: orgId, branch: null }, // a project's branches go with it
       select: { id: true, name: true, slug: true },
     })
 

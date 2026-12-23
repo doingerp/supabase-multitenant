@@ -28,6 +28,7 @@ import {
   unregisterTenantFromGateway,
   writeTenantRouterFile,
 } from './tenant-provisioning'
+import { assertMayStart } from './branch-limit'
 import { applySecuritySettings } from './new-project-apply'
 import {
   SECURITY_PENDING_KEY,
@@ -553,6 +554,7 @@ export async function deployProject(projectId: string) {
     if (!project) {
       throw new Error('Project not found')
     }
+    await assertMayStart(project)
 
     const projectDir = path.join(getProjectsBasePath(), project.slug, 'docker')
 
@@ -665,6 +667,31 @@ export async function deployProject(projectId: string) {
       data: { status: 'active' },
     })
 
+    // The cluster's `postgres` password can drift from the project's configuration — the cluster
+    // keeps the one it was initialised with while the `.env` is rewritten — and then every Studio
+    // page that reads the database fails ("password authentication failed for user \"postgres\"")
+    // while Auth and REST keep working, because they authenticate with their own roles. Reconcile
+    // here, where a deploy already has the containers up and the configuration in hand.
+    try {
+      const env = await projectEnvMap(project.slug)
+      const dbAuth = await ensureTenantPostgresPassword(project.slug, env.POSTGRES_PASSWORD ?? '')
+      if (dbAuth.status !== 'ok') {
+        console.log(`Tenant database credentials (${project.slug}): ${dbAuth.status} — ${dbAuth.detail}`)
+      }
+    } catch (dbAuthError) {
+      console.warn('Could not reconcile the tenant database password:', dbAuthError)
+    }
+    // Same place, same reasoning: a project must be born able to hold tables. Studio's meta
+    // service writes to `public` as `postgres`, so a project whose `public` schema never
+    // received the standard grants answers `permission denied for schema public` in the table
+    // editor — with no way for the customer to fix it from there.
+    try {
+      const grants = await ensurePublicSchemaGrants(project.slug)
+      if (grants.repaired) console.log(`Public schema grants for ${project.slug}: ${grants.detail}`)
+    } catch (grantsError) {
+      console.warn('Could not reconcile the public schema grants:', grantsError)
+    }
+
     // The containers exist now, so the tenant can be joined to the shared gateway and
     // its hosts re-asserted. A gateway problem is not a failed deploy — the stack is
     // running, and re-deploying retries this step — so it warns instead of throwing.
@@ -687,29 +714,6 @@ export async function deployProject(projectId: string) {
           customStudioDomain: project.studioDomain,
         })
         const synced = await registerTenantOnGateway(project.slug)
-        // The cluster's `postgres` password can drift from the project's configuration — the cluster
-        // keeps the one it was initialised with while the `.env` is rewritten — and then every Studio
-        // page that reads the database fails ("password authentication failed for user \"postgres\"")
-        // while Auth and REST keep working, because they authenticate with their own roles. Reconcile
-        // here, where a deploy already has the containers up and the configuration in hand.
-        try {
-          const dbAuth = await ensureTenantPostgresPassword(project.slug, env.POSTGRES_PASSWORD ?? '')
-          if (dbAuth.status !== 'ok') {
-            console.log(`Tenant database credentials (${project.slug}): ${dbAuth.status} — ${dbAuth.detail}`)
-          }
-        } catch (dbAuthError) {
-          console.warn('Could not reconcile the tenant database password:', dbAuthError)
-        }
-        // Same place, same reasoning: a project must be born able to hold tables. Studio's meta
-        // service writes to `public` as `postgres`, so a project whose `public` schema never
-        // received the standard grants answers `permission denied for schema public` in the table
-        // editor — with no way for the customer to fix it from there.
-        try {
-          const grants = await ensurePublicSchemaGrants(project.slug)
-          if (grants.repaired) console.log(`Public schema grants for ${project.slug}: ${grants.detail}`)
-        } catch (grantsError) {
-          console.warn('Could not reconcile the public schema grants:', grantsError)
-        }
         const ports = Object.entries(synced.ports)
           .map(([tenantSlug, port]) => `${tenantSlug}:${port}`)
           .join(', ')
@@ -766,6 +770,7 @@ export async function resumeProject(projectId: string) {
     if (!project) {
       throw new Error('Project not found')
     }
+    await assertMayStart(project)
 
     const projectDir = path.join(getProjectsBasePath(), project.slug, 'docker')
 
@@ -797,7 +802,7 @@ export async function resumeProject(projectId: string) {
   }
 }
 
-export async function deleteProject(projectId: string) {
+export async function deleteProject(projectId: string): Promise<{ success: boolean; error?: string }> {
   try {
     const project = await prisma.project.findUnique({
       where: { id: projectId },
@@ -805,6 +810,14 @@ export async function deleteProject(projectId: string) {
 
     if (!project) {
       throw new Error('Project not found')
+    }
+
+    // Its branches are projects of their own, and nothing would point at them afterwards.
+    const branches = await prisma.projectBranch.findMany({ where: { parentId: projectId }, select: { projectId: true } })
+    for (const branch of branches) {
+      if (!branch.projectId) continue
+      const removed = await deleteProject(branch.projectId)
+      if (!removed.success) throw new Error(`A branch could not be deleted: ${removed.error}`)
     }
 
     const projectDir = path.join(getProjectsBasePath(), project.slug)

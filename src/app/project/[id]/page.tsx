@@ -40,6 +40,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       createdAt: true,
       organizationId: true,
       ownerId: true,
+      branch: { select: { name: true, parent: { select: { id: true, name: true } } } },
     },
   })
   if (!project) notFound()
@@ -145,7 +146,12 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         crumbs={[
           { label: 'Organizations', href: '/organizations' },
           ...(organization ? [{ label: organization.name, href: `/org/${organization.id}` }] : []),
-          { label: project.name },
+          ...(project.branch
+            ? [
+                { label: project.branch.parent.name, href: `/project/${project.branch.parent.id}#branches` },
+                { label: project.branch.name },
+              ]
+            : [{ label: project.name }]),
         ]}
         user={user ?? undefined}
       />
@@ -163,6 +169,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           createdAt: project.createdAt.toISOString(),
         }}
         organization={organization}
+        parent={project.branch?.parent ?? null}
         permissions={permissions as string[]}
         requestActivity={requestActivity}
         studioBaseUrl={panelHost ? `https://${panelHost}` : null}

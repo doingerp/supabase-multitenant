@@ -201,6 +201,8 @@ export interface Migration {
 export interface RepositoryContent {
   migrations: Migration[]
   functions: { name: string; files: FunctionFiles }[]
+  /** seed.sql, run once in a new branch and never in the main project. */
+  seed: string | null
   /** Things in the folder the panel does not use, to be shown rather than dropped silently. */
   notes: string[]
 }
@@ -238,7 +240,7 @@ async function readFolder(dir: string, prefix: string): Promise<{ name: string; 
 
 /** Read and check everything before anything is deployed, so a bad file stops the whole deploy. */
 export async function readSupabaseFolder(dir: string): Promise<RepositoryContent> {
-  const content: RepositoryContent = { migrations: [], functions: [], notes: [] }
+  const content: RepositoryContent = { migrations: [], functions: [], seed: null, notes: [] }
 
   for (const entry of await entries(path.join(dir, 'migrations'))) {
     if (!entry.isFile() || entry.name.startsWith('.')) continue
@@ -286,6 +288,9 @@ export async function readSupabaseFolder(dir: string): Promise<RepositoryContent
   for (const file of ['deno.json', 'deno.jsonc', 'import_map.json']) {
     const exists = await fs.access(path.join(root, file)).then(() => true).catch(() => false)
     if (exists) content.notes.push(`Ignored functions/${file}: put imports in a deno.json in each function's folder`)
+  }
+  if ((await entries(dir)).some((e) => e.isFile() && e.name === 'seed.sql')) {
+    content.seed = await readText(path.join(dir, 'seed.sql'), 'seed.sql')
   }
   const config = await fs.readFile(path.join(dir, 'config.toml'), 'utf8').catch(() => '')
   if (/^\s*verify_jwt\s*=/m.test(config)) {

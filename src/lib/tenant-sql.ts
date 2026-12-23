@@ -173,7 +173,7 @@ do $$ begin execute format('grant create on database %I to postgres', current_da
 commit;
 `
 
-async function ensureHistoryTable(slug: string): Promise<void> {
+export async function ensureHistoryTable(slug: string): Promise<void> {
   const database = await tenantDatabaseName(slug).catch(() => {
     throw new TenantSqlError(NOT_RUNNING)
   })

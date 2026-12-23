@@ -120,7 +120,8 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['project_function_versions', 'project_repositories', 'project_deployments'] loop
+  foreach t in array array['project_function_versions', 'project_repositories', 'project_deployments',
+                           'project_branches'] loop
     if to_regclass('public.' || t) is not null then
       execute format('revoke all on public.%I from smbt_auth', t);
     end if;

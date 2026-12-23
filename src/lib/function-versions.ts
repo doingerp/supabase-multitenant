@@ -24,7 +24,7 @@ import { ENTRY, filesHash, filesSize, normalizeFiles, type FunctionFiles } from 
 /** Versions kept per function. */
 export const MAX_VERSIONS = 50
 
-export type VersionOrigin = 'panel' | 'mcp' | 'github' | 'restore' | 'existing'
+export type VersionOrigin = 'panel' | 'mcp' | 'github' | 'restore' | 'copy' | 'merge' | 'existing'
 
 export interface FunctionActor {
   id: string | null

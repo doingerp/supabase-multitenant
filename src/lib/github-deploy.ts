@@ -1,11 +1,14 @@
 import type { ProjectRepository } from '@prisma/client'
 
-import { BackupNotReadyError, createDatabaseBackup, pruneBackups } from './backup'
+import { BackupNotReadyError } from './backup'
+import { executeMerge } from './branch-merge'
 import { prisma } from './db'
+import { createVerifiedDeployBackup } from './deploy-backup'
 import { EdgeFunctionError, readFunctionFiles, restartFunctionsRuntime } from './edge-functions'
 import { filesHash } from './function-files'
 import { deployFunctionVersion } from './function-versions'
 import { GithubError, pendingMigrations, readRepository, type Checkout, type RepositoryContent } from './github-repo'
+import { deleteProject } from './project'
 import {
   TenantSqlError,
   applyTenantMigration,
@@ -86,24 +89,27 @@ const workers: Map<string, Promise<void>> = ((
 ).__smbtDeployWorkers ??= new Map())
 
 export async function enqueueDeployment(
-  repo: ProjectRepository,
-  request: { trigger: 'push' } | { trigger: 'manual'; commitSha: string; actorId: string; actorEmail: string | null }
+  target: { projectId: string; repository: string; branch: string },
+  request:
+    | { trigger: 'push' }
+    | { trigger: 'manual'; commitSha: string; actorId: string; actorEmail: string | null }
+    | { trigger: 'merge'; branchId: string; planHash: string; actorId: string | null; actorEmail: string | null }
 ): Promise<{ id: string }> {
   // A push that has not started yet will read the newest commit anyway.
   const waiting =
     request.trigger === 'push'
       ? await prisma.projectDeployment.findFirst({
-          where: { projectId: repo.projectId, status: 'queued', trigger: 'push' },
+          where: { projectId: target.projectId, status: 'queued', trigger: 'push' },
           select: { id: true },
         })
       : null
   const row =
     waiting ??
     (await prisma.projectDeployment.create({
-      data: { projectId: repo.projectId, repository: repo.repository, branch: repo.branch, ...request },
+      data: { projectId: target.projectId, repository: target.repository, branch: target.branch, ...request },
       select: { id: true },
     }))
-  startWorker(repo.projectId)
+  startWorker(target.projectId)
   return row
 }
 
@@ -137,6 +143,19 @@ export async function resumeDeployments(): Promise<void> {
     where: { status: 'running' },
     data: { status: 'failed', finishedAt: new Date(), log: 'The panel restarted during this deployment. Deploy again.' },
   })
+  // The same restart cuts off branches being made, and merges that had started.
+  await prisma.projectBranch.updateMany({
+    where: { status: 'creating' },
+    data: { status: 'failed', error: 'The panel restarted while this branch was being made. Delete it and try again.' },
+  })
+  const merges = await prisma.projectDeployment.findMany({
+    where: { status: 'queued', trigger: 'merge' },
+    select: { branchId: true },
+  })
+  await prisma.projectBranch.updateMany({
+    where: { status: 'merging', id: { notIn: merges.flatMap((m) => m.branchId ?? []) } },
+    data: { status: 'ready', error: 'The panel restarted during the merge. Review it and merge again.' },
+  })
   const waiting = await prisma.projectDeployment.findMany({
     where: { status: 'queued' },
     distinct: ['projectId'],
@@ -149,7 +168,16 @@ async function runDeployment(id: string): Promise<void> {
   const row = await prisma.projectDeployment.update({
     where: { id },
     data: { status: 'running' },
-    include: { project: { select: { id: true, slug: true, repository: true } } },
+    include: {
+      project: {
+        select: {
+          id: true,
+          slug: true,
+          repository: true,
+          branch: { include: { parent: { select: { repository: true } } } },
+        },
+      },
+    },
   })
   const lines: string[] = []
   const log = async (line: string) => {
@@ -157,20 +185,35 @@ async function runDeployment(id: string): Promise<void> {
     await prisma.projectDeployment.update({ where: { id }, data: { log: lines.join('\n') } })
   }
   let ok = false
+  let merged: { branchProjectId: string } | null = null
   try {
-    const { repository: repo, ...project } = row.project
-    if (!repo || repo.repository !== row.repository || repo.branch !== row.branch) {
-      throw new GithubError('The repository connection was changed or removed')
+    const { id: projectId, slug, branch, repository: own } = row.project
+    const project = { id: projectId, slug }
+    const actor = { id: row.actorId, email: row.actorEmail }
+    if (row.trigger === 'merge') {
+      merged = await executeMerge(row.branchId as string, row.planHash, actor, log)
+    } else {
+      // A branch deploys its own git branch, with its parent's connection.
+      const repo = branch
+        ? branch.parent.repository && { ...branch.parent.repository, branch: branch.gitBranch ?? '' }
+        : own
+      if (!repo || repo.repository !== row.repository || repo.branch !== row.branch) {
+        throw new GithubError('The repository connection was changed or removed')
+      }
+      if (row.trigger === 'push' && !repo.active) throw new GithubError('Pushes are off until the first deploy succeeds')
+      const checkout = await readRepository(repo)
+      if (row.trigger === 'manual' && row.commitSha !== checkout.commitSha) throw new GithubError(MOVED, 409)
+      await prisma.projectDeployment.update({
+        where: { id },
+        data: { commitSha: checkout.commitSha, commitMessage: checkout.commitMessage },
+      })
+      await deployCheckout(project, checkout, actor, log, {
+        disposable: branch !== null,
+        seed: branch && !branch.seeded ? checkout.content.seed : null,
+      })
+      if (branch) await prisma.projectBranch.updateMany({ where: { id: branch.id }, data: { seeded: true } })
+      else await prisma.projectRepository.updateMany({ where: { id: repo.id }, data: { active: true } })
     }
-    if (row.trigger === 'push' && !repo.active) throw new GithubError('Pushes are off until the first deploy succeeds')
-    const checkout = await readRepository(repo)
-    if (row.trigger === 'manual' && row.commitSha !== checkout.commitSha) throw new GithubError(MOVED, 409)
-    await prisma.projectDeployment.update({
-      where: { id },
-      data: { commitSha: checkout.commitSha, commitMessage: checkout.commitMessage },
-    })
-    await deployCheckout(project, checkout, { id: row.actorId, email: row.actorEmail }, log)
-    await prisma.projectRepository.updateMany({ where: { id: repo.id }, data: { active: true } })
     ok = true
   } catch (error) {
     const expected =
@@ -180,6 +223,24 @@ async function runDeployment(id: string): Promise<void> {
       error instanceof BackupNotReadyError
     if (!expected) console.error(`[github-deploy] ${row.project.slug} failed:`, error)
     lines.push(`Failed: ${expected ? error.message : 'internal error, see the panel log'}`)
+    if (row.trigger === 'merge') {
+      await prisma.projectBranch.updateMany({
+        where: { id: row.branchId as string },
+        data: { status: 'ready', error: `The merge failed. ${lines.at(-1)}` },
+      })
+    }
+  }
+  if (merged) {
+    // The merge is done whatever happens to the branch's project now.
+    await prisma.projectBranch.updateMany({ where: { projectId: merged.branchProjectId }, data: { status: 'deleting' } })
+    const removed = await deleteProject(merged.branchProjectId)
+    lines.push(removed.success ? 'Removed the branch' : `The branch could not be removed: ${removed.error}`)
+    if (!removed.success) {
+      await prisma.projectBranch.updateMany({
+        where: { projectId: merged.branchProjectId },
+        data: { status: 'failed', error: 'Merged, but the branch could not be removed. Delete it.' },
+      })
+    }
   }
   await prisma.projectDeployment.update({
     where: { id },
@@ -198,7 +259,8 @@ async function deployCheckout(
   project: Project,
   { commitSha, content }: Checkout,
   actor: { id: string | null; email: string | null },
-  log: (line: string) => Promise<void>
+  log: (line: string) => Promise<void>,
+  options: { disposable: boolean; seed: string | null }
 ): Promise<void> {
   await log(`Commit ${commitSha.slice(0, 7)}`)
   for (const note of content.notes) await log(note)
@@ -206,11 +268,7 @@ async function deployCheckout(
   if (content.migrations.length) {
     const applied = (await listTenantMigrations(project.slug)).map((m) => m.version)
     const { pending, late } = pendingMigrations(content.migrations, applied)
-    if (pending.length) {
-      const backup = await createDatabaseBackup(project, { reason: 'deploy' })
-      await log(`Backup taken: ${backup.fileName}`)
-      await pruneBackups(project.id)
-    }
+    if (pending.length && !options.disposable) await log(await createVerifiedDeployBackup(project))
     for (const m of pending) {
       try {
         await applyTenantMigration(project.slug, m.name, m.sql, m.version)
@@ -222,6 +280,10 @@ async function deployCheckout(
     }
     if (pending.length) await runTenantSql(project.slug, `notify pgrst, 'reload schema'`)
     else await log('No new migrations')
+  }
+  if (options.seed?.trim()) {
+    await runTenantSql(project.slug, options.seed)
+    await log('Ran seed.sql')
   }
 
   let restart = false

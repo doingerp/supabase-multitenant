@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
 
     const projects = await prisma.project.findMany({
       where: {
+        branch: null, // listed under their parent
         OR: [
           // Projects without an organization belong to their creator.
           { ownerId: session.user.id },
