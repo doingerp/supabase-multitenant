@@ -16,7 +16,7 @@ import { ensureTenantPostgresPassword } from './tenant-db-auth'
 import { ensurePublicSchemaGrants } from './tenant-schema-grants'
 import { slimProjectCompose, PER_PROJECT_OPTIONAL, type OptionalService } from './slim-compose'
 import { serializeEnabledGroups, ENABLED_SERVICES_KEY } from './service-groups'
-import { slotFromEnv, tenantSlot } from './tenant-gateway'
+import { apiHostFor, newProjectHostTaken, slotFromEnv, tenantSlot } from './tenant-gateway'
 import {
   RETAINED_SHARED_SERVICES,
   allocateSlotForNewProject,
@@ -212,6 +212,24 @@ export async function createProject(
     // Generate unique slug
     const timestamp = Date.now()
     const slug = `${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${timestamp}`
+
+    const hostBase = platformBaseDomainOrThrow()
+    const taken = newProjectHostTaken({
+      slug,
+      baseDomain: hostBase,
+      panelHost: new URL(process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? 'https://localhost').hostname,
+      others: await prisma.project.findMany({
+        where: { status: { not: 'deleted' } },
+        select: { slug: true, domain: true, studioDomain: true },
+      }),
+    })
+    if (taken) {
+      return {
+        success: false,
+        nameTaken: true,
+        error: `The address ${apiHostFor(slug, hostBase)} is already in use. Choose another project name.`,
+      }
+    }
 
     // Create project in database
     const project = await prisma.project.create({

@@ -101,6 +101,72 @@ export function studioHostFor(slug: string, baseDomain: string): string {
 }
 
 /**
+ * Whether a new project's address is already in use: by the panel, or by another project's own or
+ * custom domains. The address comes from the name, and writing the new project's router file
+ * removes any other file that claims the same host, so without this the older project goes offline.
+ */
+export function newProjectHostTaken(input: {
+  slug: string
+  baseDomain: string
+  panelHost: string
+  others: Array<{ slug: string; domain: string | null; studioDomain: string | null }>
+}): boolean {
+  const { slug, baseDomain, panelHost, others } = input
+  const host = apiHostFor(slug, baseDomain)
+  return (
+    host === panelHost ||
+    others.some((other) =>
+      [
+        apiHostFor(other.slug, baseDomain),
+        studioHostFor(other.slug, baseDomain),
+        other.domain,
+        other.studioDomain,
+      ].includes(host)
+    )
+  )
+}
+
+/**
+ * Why a custom domain cannot be used, or null when it can.
+ *
+ * Every name must lead to exactly one place. Envoy refuses a listener that lists a host twice, and
+ * two routers with the same `Host()` rule make the router pick one of them, so a duplicate takes
+ * the project offline instead of merely being redundant.
+ */
+export function customDomainConflict(input: {
+  slug: string
+  baseDomain: string
+  panelHost: string
+  domain: string | null
+  studioDomain: string | null
+  others: Array<{ slug: string; domain: string | null; studioDomain: string | null }>
+}): string | null {
+  const { slug, baseDomain, panelHost, domain, studioDomain, others } = input
+  if (domain && domain === studioDomain) {
+    return 'The API and Studio need different domains.'
+  }
+
+  const own = [apiHostFor(slug, baseDomain), studioHostFor(slug, baseDomain)]
+  const used = new Set(
+    others.flatMap((other) => [
+      apiHostFor(other.slug, baseDomain),
+      studioHostFor(other.slug, baseDomain),
+      other.domain,
+      other.studioDomain,
+    ])
+  )
+  for (const name of [domain, studioDomain]) {
+    if (!name) continue
+    if (own.includes(name)) {
+      return `${name} is already this project's own address, so it needs no custom domain. Leave the field empty.`
+    }
+    if (name === panelHost) return `${name} is the address of this panel.`
+    if (used.has(name)) return `${name} is already used by another project.`
+  }
+  return null
+}
+
+/**
  * The domain every tenant host hangs off: the panel's own parent domain.
  *
  * The panel lives at `panel.<domain>` (and each tenant at `<slug>.<domain>`, `<slug>-studio.<domain>`),
@@ -160,7 +226,12 @@ export function buildTenantRouterConfig(input: {
   // A custom API domain is an extra Host in front of the same tenant listener, so the Host header
   // Envoy sees is the custom one. That listener only accepts it because the tenant's gateway input
   // carries customDomains too (see tenantInputsFromProjects).
-  const apiCustom = input.customApiDomain
+  // A custom domain equal to a host that is already routed would only add a competing router.
+  const customApi = input.customApiDomain && ![apiHost, studioHost].includes(input.customApiDomain)
+  const customStudio =
+    input.customStudioDomain &&
+    ![apiHost, studioHost, input.customApiDomain].includes(input.customStudioDomain)
+  const apiCustom = customApi
     ? `
     ${slug}-api-custom-http:
       entryPoints: [http]
@@ -174,7 +245,7 @@ export function buildTenantRouterConfig(input: {
       tls: { certResolver: letsencrypt }`
     : ''
 
-  const studioCustom = input.customStudioDomain
+  const studioCustom = customStudio
     ? `
     ${slug}-studio-custom-http:
       entryPoints: [http]

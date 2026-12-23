@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
 
     if (!result.success) {
       const badInput = databasePassword ? databasePasswordError(databasePassword) : null
-      return NextResponse.json({ error: result.error }, { status: badInput ? 400 : 500 })
+      return NextResponse.json({ error: result.error }, { status: badInput ? 400 : 'nameTaken' in result ? 409 : 500 })
     }
 
     await recordAudit({

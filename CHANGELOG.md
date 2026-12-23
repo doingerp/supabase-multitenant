@@ -24,6 +24,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `docs/branching.md`.
 - **Project pages closer to Supabase Cloud**: an icon sidebar, a page per section, and Edge Functions
   as a table with a file editor, versions and logs. The dashboard uses the same style.
+- A custom domain is refused when a project or the panel already uses it, or when the API and Studio get
+  the same name. Before, this took the project offline.
+- Deleting a project also removes its Docker network.
+- A project name is refused when its address is already in use. Before, the new project took the address over
+  and the older one stopped answering.
 - **Deploy behind your own Nginx** (`deploy/nginx`), for a server where ports 80 and 443 are taken.
 - New projects open new tables to the API again unless "Expose new tables" is off. Supabase's template had
   started to keep them closed. Existing projects are not changed.

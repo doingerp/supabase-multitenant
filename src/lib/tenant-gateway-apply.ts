@@ -129,7 +129,8 @@ export function tenantInputsFromProjects(
       slug: project.slug,
       host,
       port: tenantSlot(slot).listenerPort,
-      customDomains: project.domain ? [project.domain] : [],
+      // Envoy rejects the whole listener when a host is listed twice.
+      customDomains: project.domain && project.domain !== host ? [project.domain] : [],
       secrets: { anonKey, serviceRoleKey, publicUrl: `https://${host}` },
     })
   }
@@ -207,6 +208,29 @@ export async function disconnectTenantNetwork(slug: string): Promise<void> {
     const message = error instanceof Error ? error.message : String(error)
     if (!/(not connected|not found|no such network|no such container)/i.test(message)) {
       throw new Error(`Could not detach ${GATEWAY_CONTAINER} from ${tenantNetwork(slug)}: ${message}`)
+    }
+  }
+}
+
+/** `docker network rm NETWORK`. Docker refuses while any container is still attached. */
+export function removeTenantNetworkCommand(slug: string): string {
+  return `docker network rm ${tenantNetwork(slug)}`
+}
+
+/**
+ * Remove a deleted tenant's network, once the gateway has left it.
+ *
+ * `docker compose down` cannot: the gateway is still attached at that point, so compose leaves the
+ * network behind. Docker has a limited pool of them, so leftovers end up blocking new projects.
+ * Absent is a success here.
+ */
+export async function removeTenantNetwork(slug: string): Promise<void> {
+  try {
+    await execAsync(removeTenantNetworkCommand(slug), { timeout: 30_000 })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!/(not found|no such network)/i.test(message)) {
+      throw new Error(`Could not remove network ${tenantNetwork(slug)}: ${message}`)
     }
   }
 }

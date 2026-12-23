@@ -156,7 +156,7 @@ export default function SettingsPage() {
                                 <CardTitle>🌐 Panel Domain</CardTitle>
                                 <CardDescription>
                                     Configure a custom domain for accessing this Supabase Multitenant dashboard.
-                                    Traefik will automatically provision SSL certificates via Let&apos;s Encrypt.
+                                    The SSL certificate comes from the web server in front of the panel, such as Nginx.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -166,7 +166,7 @@ export default function SettingsPage() {
                                         <ol className="text-sm space-y-1 list-decimal list-inside">
                                             <li>Point your domain&apos;s DNS A record to this server&apos;s IP address</li>
                                             <li>Enter your domain below (e.g., <code className="bg-blue-500/20 px-1 rounded">panel.example.com</code>)</li>
-                                            <li>Traefik will automatically provision an SSL certificate</li>
+                                            <li>Add the domain and an SSL certificate for it to that web server</li>
                                             <li>Access your panel at <code className="bg-blue-500/20 px-1 rounded">https://panel.example.com</code></li>
                                         </ol>
                                     </div>

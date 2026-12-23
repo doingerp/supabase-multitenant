@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     if (!created?.success || !created.project) {
       return NextResponse.json(
         { error: 'Project creation failed', detail: created?.error ?? null },
-        { status: 500 }
+        { status: 'nameTaken' in created ? 409 : 500 }
       )
     }
     const project = created.project

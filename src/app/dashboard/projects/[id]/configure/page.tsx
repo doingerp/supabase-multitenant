@@ -523,7 +523,7 @@ export default function ConfigureProjectPage({ params }: ConfigureProjectPagePro
               <CardHeader>
                 <CardTitle>🌐 Custom Domain Configuration</CardTitle>
                 <CardDescription>
-                  Configure custom domains for your Supabase API and Studio. Traefik will automatically provision SSL certificates via Let&apos;s Encrypt.
+                  Optional. This project already has its own address; add a domain here only to use a different name.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -544,8 +544,8 @@ export default function ConfigureProjectPage({ params }: ConfigureProjectPagePro
                     <h4 className="font-medium mb-2">How Custom Domains Work</h4>
                     <ol className="text-sm space-y-1 list-decimal list-inside">
                       <li>Point each domain&apos;s DNS A record to this server&apos;s IP address</li>
-                      <li>Enter your domains below (API and Studio can be different)</li>
-                      <li>Traefik will automatically provision SSL certificates for each</li>
+                      <li>Enter your domains below (API and Studio need different names; leave a field empty to keep the project&apos;s own address)</li>
+                      <li>Add the domain and an SSL certificate for it to the web server in front of this panel, such as Nginx</li>
                     </ol>
                   </div>
 
@@ -630,7 +630,7 @@ export default function ConfigureProjectPage({ params }: ConfigureProjectPagePro
                     >
                       {domainLoading ? 'Saving...' : 'Save Domain'}
                     </Button>
-                    {domain && (
+                    {(domain || studioDomain) && (
                       <Button
                         onClick={handleRemoveDomain}
                         disabled={domainLoading}

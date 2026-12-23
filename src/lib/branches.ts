@@ -106,10 +106,14 @@ async function build(branchId: string, actor: Actor): Promise<void> {
 
     // The name becomes part of host names, which have a length limit. The full one is set after.
     const short = (s: string) => s.slice(0, 16).replace(/[^A-Za-z0-9]+$/, '')
-    const made = await createProject(`${short(parent.name)}-${short(branch.name)}`, parent.ownerId, undefined, {
-      organizationId: parent.organizationId,
-      enabledServices: PER_PROJECT_OPTIONAL.filter((s) => enabled.includes(s)),
-    })
+    const make = (suffix: string) =>
+      createProject(`${short(parent.name)}-${short(branch.name)}${suffix}`, parent.ownerId, undefined, {
+        organizationId: parent.organizationId,
+        enabledServices: PER_PROJECT_OPTIONAL.filter((s) => enabled.includes(s)),
+      })
+    // Two long branch names can be the same once shortened; nobody chose this name, so number it.
+    let made = await make('')
+    for (let n = 2; n <= 20 && 'nameTaken' in made; n++) made = await make(`-${n}`)
     if (!made.success || !made.project) throw new BranchError(made.error ?? 'The project could not be created')
     const project = made.project
     await prisma.projectBranch.update({ where: { id: branchId }, data: { projectId: project.id } })

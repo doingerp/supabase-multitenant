@@ -14,7 +14,7 @@ import {
   platformBaseDomainOrThrow,
   writeTenantRouterFile,
 } from '@/lib/tenant-provisioning'
-import { slotFromEnv, tenantSlot } from '@/lib/tenant-gateway'
+import { customDomainConflict, slotFromEnv, tenantSlot } from '@/lib/tenant-gateway'
 import { syncSharedGateway } from '@/lib/tenant-gateway-apply'
 
 export const dynamic = 'force-dynamic'
@@ -178,16 +178,18 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
     const project = await loadProject(id)
     if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
 
-    if (domain) {
-      const taken = await prisma.project.findFirst({ where: { domain, id: { not: project.id } } })
-      if (taken) return NextResponse.json({ error: 'API domain is already in use' }, { status: 409 })
-    }
-    if (studioDomain) {
-      const taken = await prisma.project.findFirst({
-        where: { studioDomain, id: { not: project.id } },
-      })
-      if (taken) return NextResponse.json({ error: 'Studio domain is already in use' }, { status: 409 })
-    }
+    const conflict = customDomainConflict({
+      slug: project.slug,
+      baseDomain: platformBaseDomainOrThrow(),
+      panelHost: new URL(process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? 'https://localhost').hostname,
+      domain: domain === undefined ? project.domain : domain,
+      studioDomain: studioDomain === undefined ? project.studioDomain : studioDomain,
+      others: await prisma.project.findMany({
+        where: { id: { not: project.id }, status: { not: 'deleted' } },
+        select: { slug: true, domain: true, studioDomain: true },
+      }),
+    })
+    if (conflict) return NextResponse.json({ error: conflict }, { status: 409 })
 
     const apiCheck = domain ? await verifyDomain(domain) : null
     const studioCheck = studioDomain ? await verifyDomain(studioDomain) : null
