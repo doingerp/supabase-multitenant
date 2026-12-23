@@ -108,7 +108,7 @@ Enable storage, create a bucket, upload with the anon key, download via the publ
 
 ### User Story 11 - Database settings, branching, audit surface (Priority: P3)
 
-Per-project Postgres parameters without affecting other projects (#157). Branching and read replicas are recorded, not scheduled (#158). An audit list on the organization page (#159, overlaps #142).
+Per-project Postgres parameters without affecting other projects (#157). Branching moved to spec 014, US4; read replicas are recorded, not scheduled (#158). An audit list on the organization page (#159, overlaps #142).
 
 ---
 

@@ -33,6 +33,7 @@ specs/
   011-supabase-cloud-parity/              P0–P3 parity issues (#145–#160, docs/parity-gap.md)
   012-tenancy-security-hardening/         "MK:" security-review issues (#133–#143)
   013-ideas-backlog/                      parked ideas; promote to a spec after a decision
+  014-git-workflow-and-branching/         function versions, MCP, GitHub, branching (#63, #158)
     spec.md      what / why     (Spec Kit specify)
     plan.md      how            (Spec Kit plan)
     tasks.md     ordered work   (Spec Kit tasks)

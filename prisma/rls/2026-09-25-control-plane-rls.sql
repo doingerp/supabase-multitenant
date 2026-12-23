@@ -185,7 +185,8 @@ $$;
 do $$
 declare
   t text;
-  scoped constant text[] := array['project_env_vars', 'project_backups', 'project_function_secrets'];
+  scoped constant text[] := array['project_env_vars', 'project_backups', 'project_function_secrets',
+                                   'project_function_versions'];
 begin
   foreach t in array scoped loop
     if exists (select 1 from information_schema.tables

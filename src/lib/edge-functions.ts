@@ -94,15 +94,25 @@ export async function readFunctionSource(slug: string, name: string): Promise<st
   }
 }
 
-/** Write (create or replace) a function's `index.ts`, atomically. */
-export async function deployFunction(slug: string, name: string, source: unknown): Promise<DeployedFunction> {
-  assertFunctionName(name)
+export function assertFunctionSource(source: unknown): string {
   if (typeof source !== 'string' || source.trim() === '') {
     throw new EdgeFunctionError('`source` must be the non-empty contents of index.ts')
   }
   if (Buffer.byteLength(source, 'utf8') > MAX_SOURCE_BYTES) {
     throw new EdgeFunctionError(`Function source is larger than ${MAX_SOURCE_BYTES / 1024} KiB`)
   }
+  // Postgres text cannot hold NUL, and it is never valid in TypeScript source.
+  if (source.includes('\0')) throw new EdgeFunctionError('Function source must be a text file')
+  return source
+}
+
+/**
+ * Write (create or replace) a function's `index.ts`, atomically. This keeps no history: callers
+ * that change a project's live code use `deployFunctionVersion` in `function-versions.ts`.
+ */
+export async function deployFunction(slug: string, name: string, input: unknown): Promise<DeployedFunction> {
+  assertFunctionName(name)
+  const source = assertFunctionSource(input)
   const dir = path.join(functionsDir(slug), name)
   await fs.mkdir(dir, { recursive: true })
   const target = path.join(dir, 'index.ts')

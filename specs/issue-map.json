@@ -197,8 +197,8 @@
       "story": "US2"
     },
     "63": {
-      "spec": "013-ideas-backlog",
-      "story": "US2"
+      "spec": "014-git-workflow-and-branching",
+      "story": "US3"
     },
     "64": {
       "spec": "013-ideas-backlog",
@@ -599,8 +599,8 @@
       "story": "US11"
     },
     "158": {
-      "spec": "011-supabase-cloud-parity",
-      "story": "US11"
+      "spec": "014-git-workflow-and-branching",
+      "story": "US4"
     },
     "159": {
       "spec": "011-supabase-cloud-parity",

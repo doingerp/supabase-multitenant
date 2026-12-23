@@ -110,6 +110,7 @@ model Project {
   // Relations
   envVars         ProjectEnvVar[]
   functionSecrets ProjectFunctionSecret[]
+  functionVersions ProjectFunctionVersion[]
   backups         ProjectBackup[]
 
   @@map("projects")
@@ -315,6 +316,29 @@ model ProjectFunctionSecret {
 
   @@unique([projectId, key])
   @@map("project_function_secrets")
+}
+
+// Every deployed version of an edge function (spec 014 US1). Rows are append-only: a restore adds a
+// new version instead of rewriting history. They outlive the function's folder, so a deleted
+// function can be brought back, and go away with the project.
+model ProjectFunctionVersion {
+  id             String   @id @default(uuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  name           String
+  version        Int
+  source         String
+  sha256         String
+  sizeBytes      Int
+  origin         String   @default("panel") // panel | restore | existing (found on disk)
+  restoredFrom   Int?
+  createdById    String?
+  createdByEmail String?
+  createdAt      DateTime @default(now())
+
+  @@unique([projectId, name, version])
+  @@map("project_function_versions")
 }
 
 model TeamMember {

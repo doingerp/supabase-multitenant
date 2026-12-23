@@ -70,6 +70,7 @@ check('smbt_auth reads users', rows('smbt_auth', 'users'))
 check('smbt_auth reads sessions', rows('smbt_auth', 'sessions'))
 check('smbt_auth reads password_reset_tokens', rows('smbt_auth', 'password_reset_tokens'))
 for table in ('organizations', 'projects', 'project_env_vars', 'project_function_secrets',
+              'project_function_versions',
               'invitations', 'audit_logs', 'custom_roles', 'organization_members'):
     check(f'smbt_auth CANNOT read {table}',
           probe('smbt_auth', f'select count(*) from {table}')[0] == 'denied')

@@ -27,7 +27,7 @@ A project owner sets their own key for OpenAI, Anthropic, or major Chinese provi
 
 ### User Story 2 - Deploy schema from a GitHub repo per project (Priority: P3, idea)
 
-Connect a repo per project, and migrations deploy on push. This is agent-first schema management (#63).
+Connect a repo per project, and migrations deploy on push. This is agent-first schema management (#63). **Promoted to spec 014, US3.**
 
 ---
 

@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Edge function versions** (spec 014 US1). Every deploy from the panel is kept as a numbered
+  version, with compare and one-click restore, including for deleted functions. The newest 50 per
+  function are kept. Adds the table `project_function_versions`.
 - **ADR-0003: shared infrastructure plane, per-tenant databases.** The platform is stood up
   **once** — one gateway, one pooler, one dashboard, one imgproxy — and a new project adds only a
   database plus the services that physically cannot multiplex. This supersedes the inherited

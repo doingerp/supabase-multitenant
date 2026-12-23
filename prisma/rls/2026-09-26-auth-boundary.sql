@@ -115,6 +115,15 @@ revoke all on
   team_members
 from smbt_auth;
 
+-- Newer table: guarded, so this file still runs on a schema that does not have it yet.
+do $$
+begin
+  if to_regclass('public.project_function_versions') is not null then
+    revoke all on public.project_function_versions from smbt_auth;
+  end if;
+end
+$$;
+
 -- ---------------------------------------------------------------------------
 -- `team_members` is legacy (retired in #31) and holds no tenant scope. It is left reachable by
 -- neither role on purpose: nothing should be reading it, and removing the temptation is cheaper

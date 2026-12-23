@@ -3,11 +3,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { recordAudit, requireProjectPermission } from '@/lib/access'
 import {
   EdgeFunctionError,
-  deleteFunction,
   functionLogs,
   readFunctionSource,
   restartFunctionsRuntime,
 } from '@/lib/edge-functions'
+import { deleteFunctionKeepingHistory } from '@/lib/function-versions'
 
 interface RouteContext {
   params: Promise<{ id: string; name: string }>
@@ -41,7 +41,10 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
   const auth = await requireProjectPermission(request, id, 'project:deploy')
   if ('response' in auth && auth.response) return auth.response
   try {
-    await deleteFunction(auth.project.slug, name)
+    await deleteFunctionKeepingHistory(auth.project, name, {
+      id: auth.session.user.id,
+      email: auth.session.user.email ?? null,
+    })
     // Otherwise a running worker keeps answering for the deleted function.
     await restartFunctionsRuntime(auth.project.slug)
     await recordAudit({
