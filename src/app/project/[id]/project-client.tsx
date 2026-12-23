@@ -4,8 +4,10 @@ import { ProjectConnect } from '@/components/project-connect'
 import { RequestActivityChart } from '@/components/request-activity'
 import type { RequestActivity } from '@/lib/project-requests'
 import { ProjectFunctions } from '@/components/project-functions'
+import { ProjectGithub } from '@/components/project-github'
 import { ProjectServices, ProjectStorage } from '@/components/project-storage'
 import { ProjectLogs } from '@/components/project-logs'
+import { ProjectSidebar } from '@/components/project-sidebar'
 import { ProjectUsage } from '@/components/project-usage'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -43,25 +45,19 @@ const STATUS_TONE: Record<string, string> = {
   error: 'bg-destructive/15 text-destructive border-destructive/40',
 }
 
+/** Page titles and descriptions, shown above every section but the overview. */
 const SECTIONS = [
-  ['overview', 'Project overview'],
-  ['backups', 'Backups'],
-  ['storage', 'Storage'],
-  ['functions', 'Edge Functions'],
-  ['logs', 'Logs'],
-  ['reports', 'Reports'],
-  ['settings', 'Project settings'],
+  ['overview', 'Project Overview', ''],
+  ['backups', 'Backups', 'Copies of the database. Taken every day, and before a deploy from GitHub changes it.'],
+  ['storage', 'Storage', 'Files and buckets of this project.'],
+  ['functions', 'Edge Functions', 'Deploy edge functions to handle complex business logic.'],
+  ['github', 'GitHub', 'Apply migrations and deploy functions when you push to a repository.'],
+  ['logs', 'Logs', "What this project's services wrote."],
+  ['reports', 'Reports', 'What this project uses.'],
+  ['settings', 'Project Settings', 'General configuration and services.'],
 ] as const
 
 type Section = (typeof SECTIONS)[number][0]
-
-/** Pages of the project's own Studio, linked from the sidebar as the cloud dashboard does. */
-const STUDIO_PAGES = [
-  ['editor', 'Table Editor'],
-  ['sql', 'SQL Editor'],
-  ['database/tables', 'Database'],
-  ['auth/users', 'Authentication'],
-] as const
 
 function humanBytes(value: number | string | null): string {
   if (value === null || value === undefined) return '—'
@@ -122,9 +118,12 @@ export function ProjectClient({
   const visible = SECTIONS.filter(([id]) => {
     if (id === 'backups') return can('backup:read')
     if (id === 'functions' || id === 'logs') return can('project:deploy')
+    if (id === 'github') return can('project:deploy') && can('db:sql')
     if (id === 'reports') return can('analytics:read')
     return true
   })
+
+  const [, title, description] = SECTIONS.find(([id]) => id === section) ?? SECTIONS[0]
 
   const studioHref = project.studioDomain
     ? `https://${project.studioDomain}`
@@ -297,48 +296,24 @@ export function ProjectClient({
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-8 md:flex-row">
-      <nav className="shrink-0 md:w-48">
-        <ul className="flex flex-wrap gap-1 md:flex-col">
-          {visible.map(([id, label]) => (
-            <li key={id}>
-              <a
-                href={`#${id}`}
-                className={`block rounded-md px-3 py-1.5 text-sm ${
-                  section === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {label}
-              </a>
-            </li>
-          ))}
-          {studioHref && can('db:inspect') && (
-            <>
-              <li className="w-full px-3 pt-4 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Studio
-              </li>
-              {STUDIO_PAGES.map(([path, label]) => (
-                <li key={path}>
-                  <a
-                    href={`${studioHref.replace(/\/$/, '')}/project/default/${path}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-                  >
-                    {label} <ExternalLink className="h-3 w-3" />
-                  </a>
-                </li>
-              ))}
-            </>
-          )}
-        </ul>
-      </nav>
-      <main className="min-w-0 flex-1">
-      {/* header */}
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <div className="flex flex-col md:flex-row">
+      <ProjectSidebar
+        active={section}
+        visible={visible.map(([id]) => id)}
+        studioUrl={studioHref && can('db:inspect') ? studioHref.replace(/\/$/, '') : null}
+      />
+      <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-6 py-10">
+      {section !== 'overview' && (
+        <div className="mb-8 border-b border-border pb-6">
+          <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        </div>
+      )}
+      {section === 'overview' && (
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-semibold text-foreground">{project.name}</h1>
+            <h1 className="text-3xl font-semibold text-foreground">{project.name}</h1>
             <span
               className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                 STATUS_TONE[project.status] ?? STATUS_TONE.stopped
@@ -350,9 +325,8 @@ export function ProjectClient({
           <p className="mt-1 text-sm text-muted-foreground">
             {/* Self-hosted on your own node — not a cloud region. */}
             Self-hosted{project.region ? ` · ${project.region}` : ''} · created{' '}
-            {new Date(project.createdAt).toLocaleDateString()}
+            {new Date(project.createdAt).toLocaleDateString()} · <span className="font-mono text-xs">{project.slug}</span>
           </p>
-          <p className="mt-0.5 font-mono text-xs text-muted-foreground">{project.slug}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {can('env:read') && (
@@ -368,6 +342,7 @@ export function ProjectClient({
           )}
         </div>
       </div>
+      )}
 
       {error && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -397,7 +372,7 @@ export function ProjectClient({
             ['Hosting', 'Self-hosted'],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl border border-border bg-card px-4 py-3">
-              <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+              <div className="text-xs text-muted-foreground">{label}</div>
               <div className="mt-1 text-sm text-foreground">{value}</div>
             </div>
           ))}
@@ -407,7 +382,7 @@ export function ProjectClient({
       {section === 'overview' && (
         <section className="rounded-xl border border-border bg-card">
           <header className="border-b border-border px-5 py-4">
-            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
               <Database className="h-4 w-4" /> Connection
             </h2>
           </header>
@@ -533,13 +508,15 @@ export function ProjectClient({
       )}
 
       {section === 'overview' && can('analytics:read') && requestActivity ? (
-        <RequestActivityChart activity={requestActivity} />
+        <div className="mt-6">
+          <RequestActivityChart activity={requestActivity} />
+        </div>
       ) : null}
 
       {section === 'backups' && (
         <section className="rounded-xl border border-border bg-card">
           <header className="flex items-center justify-between border-b border-border px-5 py-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Backups</h2>
+            <h2 className="text-sm font-medium text-foreground">Database backups</h2>
             {can('backup:create') && (
               <label
                 className="mr-2 ml-auto flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent"
@@ -621,12 +598,15 @@ export function ProjectClient({
       {section === 'functions' && can('project:deploy') && (
         <ProjectFunctions projectId={project.id} apiUrl={publicUrl} />
       )}
+      {section === 'github' && can('project:deploy') && can('db:sql') && (
+        <ProjectGithub projectId={project.id} canConnect={can('project:update')} />
+      )}
       {section === 'logs' && can('project:deploy') && <ProjectLogs projectId={project.id} />}
 
       {section === 'settings' && (
         <>
           <section className="rounded-xl border border-border bg-card px-5 py-4">
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">General</h2>
+            <h2 className="mb-3 text-sm font-medium text-foreground">General</h2>
             <p className="mb-3 font-mono text-xs text-muted-foreground">{project.slug}</p>
             <div className="flex flex-wrap items-center gap-2">
           {can('project:update') && (
@@ -688,7 +668,7 @@ export function ProjectClient({
 
       {section === 'overview' && project.description && (
         <section className="mt-6 rounded-xl border border-border bg-card px-5 py-4">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">About</h2>
+          <h2 className="mb-2 text-sm font-medium text-foreground">About</h2>
           <p className="text-sm text-foreground">{project.description}</p>
         </section>
       )}

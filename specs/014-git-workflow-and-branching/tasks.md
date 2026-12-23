@@ -1,6 +1,6 @@
 # Tasks: Function Versions, MCP, GitHub and Branching
 
-**Input**: [`spec.md`](spec.md). US1 and US2 are broken down; the other stories get tasks after their open questions are answered.
+**Input**: [`spec.md`](spec.md). US1 to US3 are broken down; the other stories get tasks after their open questions are answered.
 
 ## User Story 1 - Function versions
 
@@ -22,3 +22,13 @@
 - [x] T013 [US2] Unit tests, plus a run with real MCP clients, Supabase Postgres and the edge runtime
 - [x] T014 [US2] Function steps in `scripts/e2e-platform.py`, and `docs/agent-access.md`
 - [ ] T015 [US2] `scripts/e2e-platform.py` passes on the deployed system (also covers T008)
+
+## User Story 3 - GitHub
+
+- [x] T016 [US3] Functions with several files and shared code: `src/lib/function-files.ts`, history, panel, MCP
+- [x] T017 [US3] Reading a repository: `src/lib/github-repo.ts`
+- [x] T018 [US3] Plan, queue and deploy: `src/lib/github-deploy.ts`
+- [x] T019 [US3] Webhook and API routes, with permissions `project:deploy` and `db:sql`
+- [x] T020 [US3] GitHub page in the project
+- [x] T021 [US3] Unit tests, plus a browser run with real git, Supabase Postgres and the edge runtime
+- [ ] T022 [US3] A real push from GitHub deploys on the deployed system

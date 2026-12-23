@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { AppTopbar } from '@/components/app-topbar'
 import { getSessionUser } from '@/lib/auth'
@@ -180,12 +179,6 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           restoreCount: b.restoreCount,
         }))}
       />
-      <p className="mx-auto max-w-5xl px-6 pb-10 text-xs text-muted-foreground">
-        Signed in as {user.email} with {permissions.length} permission(s).{' '}
-        <Link href={organization ? `/org/${organization.id}/team` : '/organizations'} className="underline">
-          Manage access
-        </Link>
-      </p>
     </div>
   )
 }

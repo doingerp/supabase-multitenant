@@ -4,7 +4,7 @@
 
 **Feature Directory**: `specs/014-git-workflow-and-branching/`
 **Created**: 2026-12-23
-**Status**: Approved by the owner on 2026-12-23. US1 and US2 are built and tested locally on `feat/function-versions`, not yet deployed; US3 and US4 are not started.
+**Status**: Approved by the owner on 2026-12-23. US1, US2 and US3 are built and tested locally on `feat/function-versions`, not yet deployed; US4 is not started.
 **Authority**: `.specify/memory/constitution.md`, ADR-0003
 **Input**: Owner request: "supabase branching, edge function create through UI and through MCP, GitHub integration and version control. No problem if it is for one server."
 
@@ -57,6 +57,9 @@ A project is connected to a repository and a production branch. A push applies n
 1. **Given** a webhook with a missing or wrong signature, **When** it arrives, **Then** it is rejected and nothing runs.
 2. **Given** a migration that fails, **When** the push is processed, **Then** the functions are not deployed and the failure is shown.
 3. **Given** the same push delivered twice, **Then** migrations are applied once.
+4. **Given** a new connection, **When** a push arrives before a person has reviewed and run the first deploy, **Then** nothing runs.
+5. **Given** a database that already has the repository's changes, **When** its migrations are marked as applied, **Then** they never run.
+6. **Given** new migrations, **Then** a database backup is taken before they run.
 
 ---
 
@@ -79,7 +82,8 @@ Creating a branch, by hand or by opening a pull request, starts a small project 
 
 - Two deploys of one function at the same moment: they are serialized and get different version numbers.
 - The code cannot be written to disk: the version is not recorded either.
-- Multi-file functions: not supported by the panel yet. Needed before US3, because repositories use shared files.
+- Shared code (`functions/_shared`): each function that uses it keeps its own copy, so restoring one function cannot change another.
+- A function removed from the repository stays live. Deleting is done by hand.
 
 ## Requirements *(mandatory)*
 
@@ -110,9 +114,9 @@ Creating a branch, by hand or by opening a pull request, starts a small project 
 
 - One server. Branch count is limited by its memory, and idle branches can be paused.
 - Function secrets are not versioned.
+- GitHub is reached with a webhook and a read-only deploy key per repository (decided 2026-12-23), not a GitHub App: nothing to register, and each key opens one repository.
 - JWT checking for functions is per project, as in self-hosted Supabase, not per function.
 
 ## Open questions
 
-- US3: a GitHub App or a per-repository webhook plus deploy key?
 - US4: the default limit for active branches.

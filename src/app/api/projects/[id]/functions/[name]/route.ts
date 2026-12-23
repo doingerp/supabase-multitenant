@@ -4,7 +4,7 @@ import { recordAudit, requireProjectPermission } from '@/lib/access'
 import {
   EdgeFunctionError,
   functionLogs,
-  readFunctionSource,
+  readFunctionFiles,
   restartFunctionsRuntime,
 } from '@/lib/edge-functions'
 import { deleteFunctionKeepingHistory } from '@/lib/function-versions'
@@ -27,9 +27,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   const auth = await requireProjectPermission(request, id, 'project:deploy')
   if ('response' in auth && auth.response) return auth.response
   try {
-    const source = await readFunctionSource(auth.project.slug, name)
+    const files = await readFunctionFiles(auth.project.slug, name)
     const logs = await functionLogs(auth.project.slug, name)
-    return NextResponse.json({ name, source, logs })
+    return NextResponse.json({ name, source: files['index.ts'], files, logs })
   } catch (error) {
     return failure(error)
   }

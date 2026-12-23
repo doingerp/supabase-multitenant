@@ -12,8 +12,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   version, with compare and one-click restore, including for deleted functions. The newest 50 per
   function are kept. Adds the table `project_function_versions`.
 - **MCP server** at `/api/mcp` (spec 014 US2). An AI agent with an API token can deploy, restore and
-  delete edge functions, run SQL and migrations, and read logs, using Supabase's own MCP tools. API
+  delete edge functions, run SQL and migrations, read logs, and create or pause projects, using
+  Supabase's own MCP tools. API
   tokens can be limited to one project. See `docs/agent-access.md`.
+- **Deploy from GitHub** (spec 014 US3). A push applies new `supabase/migrations` and deploys
+  `supabase/functions`, after a backup. Functions can now have several files and shared code. Adds the
+  tables `project_repositories` and `project_deployments`. See `docs/github.md`.
+- **Project pages closer to Supabase Cloud**: an icon sidebar, a page per section, and Edge Functions
+  as a table with a file editor, versions and logs. The dashboard uses the same style.
 - **ADR-0003: shared infrastructure plane, per-tenant databases.** The platform is stood up
   **once** — one gateway, one pooler, one dashboard, one imgproxy — and a new project adds only a
   database plus the services that physically cannot multiplex. This supersedes the inherited

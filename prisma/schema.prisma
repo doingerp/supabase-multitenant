@@ -112,6 +112,8 @@ model Project {
   functionSecrets ProjectFunctionSecret[]
   functionVersions ProjectFunctionVersion[]
   apiTokens       ApiToken[]
+  repository      ProjectRepository?
+  deployments     ProjectDeployment[]
   backups         ProjectBackup[]
 
   @@map("projects")
@@ -128,6 +130,7 @@ model ProjectBackup {
   project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   kind           String    @default("database") // database | storage
+  reason         String?   // deploy: taken before migrations, pruned separately
   status         String    @default("running")  // running | completed | failed
   fileName       String
   filePath       String
@@ -329,17 +332,61 @@ model ProjectFunctionVersion {
 
   name           String
   version        Int
-  source         String
+  source         String   // index.ts
+  otherFiles     Json?    // name -> content, for functions with more files
   sha256         String
   sizeBytes      Int
-  origin         String   @default("panel") // panel | restore | existing (found on disk)
+  origin         String   @default("panel") // panel | mcp | github | restore | existing (found on disk)
   restoredFrom   Int?
+  commitSha      String?  // deployed from GitHub
   createdById    String?
   createdByEmail String?
   createdAt      DateTime @default(now())
 
   @@unique([projectId, name, version])
   @@map("project_function_versions")
+}
+
+// The GitHub repository a project deploys from (spec 014 US3). The key is read-only and belongs to
+// one repository; the secrets are never returned by the API after they are created.
+model ProjectRepository {
+  id            String    @id @default(uuid())
+  projectId     String    @unique
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  repository    String    // owner/name
+  branch        String
+  directory     String    @default("supabase")
+  publicKey     String
+  privateKey    String
+  webhookSecret String
+  // Pushes deploy only after a person has reviewed and run the first deploy.
+  active        Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("project_repositories")
+}
+
+model ProjectDeployment {
+  id            String    @id @default(uuid())
+  projectId     String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  trigger       String    // push | manual
+  status        String    @default("queued") // queued | running | succeeded | failed
+  repository    String
+  branch        String
+  commitSha     String?
+  commitMessage String?
+  log           String    @default("")
+  actorId       String?
+  actorEmail    String?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  @@index([projectId, createdAt])
+  @@map("project_deployments")
 }
 
 model TeamMember {

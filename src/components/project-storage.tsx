@@ -54,7 +54,7 @@ export function ProjectServices({ projectId, canDeploy }: { projectId: string; c
   return (
     <section className="mt-6 rounded-xl border border-border bg-card">
       <div className="border-b border-border px-5 py-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Services</h2>
+        <h2 className="text-sm font-medium text-foreground">Services</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Turning a service off stops its containers and keeps its data.
         </p>
@@ -157,7 +157,7 @@ export function ProjectStorage({ projectId, canDeploy }: { projectId: string; ca
   return (
     <section className="mt-6 rounded-xl border border-border bg-card">
       <div className="border-b border-border px-5 py-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Storage</h2>
+        <h2 className="text-sm font-medium text-foreground">Storage</h2>
       </div>
       <div className="space-y-3 px-5 py-4 text-sm">
         {buckets === null ? (

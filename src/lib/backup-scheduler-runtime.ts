@@ -34,7 +34,8 @@ export async function backupPass(intervalMs: number): Promise<void> {
     })
     const latest = await prisma.projectBackup.groupBy({
       by: ['projectId'],
-      where: { kind: 'database', status: 'completed' },
+      // A backup taken before a deploy does not replace the scheduled one.
+      where: { kind: 'database', status: 'completed', reason: null },
       _max: { createdAt: true },
     })
     const lastCompleted = new Map<string, number>()

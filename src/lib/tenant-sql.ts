@@ -168,6 +168,8 @@ alter table supabase_migrations.schema_migrations add column if not exists state
 alter table supabase_migrations.schema_migrations add column if not exists name text;
 grant usage on schema supabase_migrations to postgres;
 grant select, insert, update, delete on supabase_migrations.schema_migrations to postgres;
+-- As on Supabase Cloud, a migration may create schemas.
+do $$ begin execute format('grant create on database %I to postgres', current_database()); end $$;
 commit;
 `
 
@@ -184,14 +186,43 @@ async function ensureHistoryTable(slug: string): Promise<void> {
   if (code !== 0) throw new TenantSqlError(cleanSqlError(stderr))
 }
 
+/**
+ * A migration file without a BEGIN/COMMIT pair around all of it. The runner has its own transaction
+ * and refuses transaction commands.
+ */
+export function withoutOuterTransaction(query: string): string {
+  const open = /^((?:\s+|--[^\n]*\n|\/\*[\s\S]*?\*\/)*)(?:begin(?:\s+(?:transaction|work))?|start\s+transaction)\s*;/i
+  const close = /\b(?:commit|end)(?:\s+(?:transaction|work))?\s*;(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*$/i
+  return open.test(query) && close.test(query) ? query.replace(open, '$1').replace(close, '') : query
+}
+
+/** Record migrations as applied without running them. */
+export async function recordTenantMigrations(
+  slug: string,
+  migrations: { version: string; name: string; sql: string }[]
+): Promise<void> {
+  if (!migrations.length) return
+  await ensureHistoryTable(slug)
+  const rows = migrations.map((m) => `(${sqlLiteral(m.version)}, ${sqlLiteral(m.name)}, array[${sqlLiteral(m.sql)}])`)
+  await runTenantSql(
+    slug,
+    `insert into supabase_migrations.schema_migrations (version, name, statements) values ${rows.join(', ')} on conflict (version) do nothing`
+  )
+}
+
 /** Run a migration and record it in the table the Supabase CLI and Studio use, in one transaction. */
-export async function applyTenantMigration(slug: string, name: string, query: string): Promise<void> {
+export async function applyTenantMigration(
+  slug: string,
+  name: string,
+  query: string,
+  version?: string
+): Promise<void> {
   if (!query.trim()) throw new TenantSqlError('The migration is empty')
   await ensureHistoryTable(slug)
   await runTenantSql(
     slug,
-    `do ${sqlLiteral(`begin execute ${sqlLiteral(query)}; end`)};
+    `do ${sqlLiteral(`begin execute ${sqlLiteral(withoutOuterTransaction(query))}; end`)};
 insert into supabase_migrations.schema_migrations (version, name, statements)
-values (to_char(now() at time zone 'utc', 'YYYYMMDDHH24MISS'), ${sqlLiteral(name)}, array[${sqlLiteral(query)}])`
+values (${version ? sqlLiteral(version) : "to_char(now() at time zone 'utc', 'YYYYMMDDHH24MISS')"}, ${sqlLiteral(name)}, array[${sqlLiteral(query)}])`
   )
 }

@@ -73,7 +73,7 @@ export type AccessFailure = { response: NextResponse }
 
 /** Success shape carries `response?: never` so `if (auth.response)` narrows. */
 type OrgAccessSuccess = OrgAccess & { session: NonNullable<Session>; response?: never }
-type ProjectAccessSuccess = ProjectAccess & { session: NonNullable<Session>; response?: never }
+export type ProjectAccessSuccess = ProjectAccess & { session: NonNullable<Session>; response?: never }
 
 export function forbidden(permission?: Permission): NextResponse {
   return NextResponse.json(

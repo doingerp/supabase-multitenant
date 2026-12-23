@@ -115,12 +115,16 @@ revoke all on
   team_members
 from smbt_auth;
 
--- Newer table: guarded, so this file still runs on a schema that does not have it yet.
+-- Newer tables: guarded, so this file still runs on a schema that does not have them yet.
 do $$
+declare
+  t text;
 begin
-  if to_regclass('public.project_function_versions') is not null then
-    revoke all on public.project_function_versions from smbt_auth;
-  end if;
+  foreach t in array array['project_function_versions', 'project_repositories', 'project_deployments'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('revoke all on public.%I from smbt_auth', t);
+    end if;
+  end loop;
 end
 $$;
 

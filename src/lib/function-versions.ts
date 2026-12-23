@@ -1,18 +1,16 @@
-import { createHash } from 'node:crypto'
-
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 
 import { prisma } from './db'
 import {
   EdgeFunctionError,
   assertFunctionName,
-  assertFunctionSource,
   deleteFunction,
   deployFunction,
   listFunctions,
-  readFunctionSource,
+  readFunctionFiles,
   type DeployedFunction,
 } from './edge-functions'
+import { ENTRY, filesHash, filesSize, normalizeFiles, type FunctionFiles } from './function-files'
 
 /**
  * Edge function history (spec 014 US1).
@@ -26,7 +24,7 @@ import {
 /** Versions kept per function. */
 export const MAX_VERSIONS = 50
 
-export type VersionOrigin = 'panel' | 'restore' | 'existing'
+export type VersionOrigin = 'panel' | 'mcp' | 'github' | 'restore' | 'existing'
 
 export interface FunctionActor {
   id: string | null
@@ -39,18 +37,15 @@ export interface FunctionVersionInfo {
   sha256: string
   origin: string
   restoredFrom: number | null
+  commitSha: string | null
   createdByEmail: string | null
   createdAt: string
 }
 
 export interface PlannedVersion {
   version: number
-  source: string
+  files: FunctionFiles
   origin: VersionOrigin
-}
-
-export function sourceHash(source: string): string {
-  return createHash('sha256').update(source, 'utf8').digest('hex')
 }
 
 /**
@@ -59,70 +54,84 @@ export function sourceHash(source: string): string {
  */
 export function planVersions(input: {
   latest: { version: number; sha256: string } | null
-  live: string | null
-  next: { source: string; origin: VersionOrigin } | null
+  live: FunctionFiles | null
+  next: { files: FunctionFiles; origin: VersionOrigin } | null
 }): PlannedVersion[] {
   const { live, next } = input
   const planned: PlannedVersion[] = []
   let version = input.latest?.version ?? 0
   let newest = input.latest?.sha256 ?? null
 
-  if (live !== null && sourceHash(live) !== newest) {
-    planned.push({ version: ++version, source: live, origin: 'existing' })
-    newest = sourceHash(live)
+  if (live !== null && filesHash(live) !== newest) {
+    planned.push({ version: ++version, files: live, origin: 'existing' })
+    newest = filesHash(live)
   }
   // Skip only a true no-op. Bringing a deleted function back is a deploy even if the code matches.
-  if (next && (live === null || sourceHash(next.source) !== newest)) {
-    planned.push({ version: ++version, source: next.source, origin: next.origin })
+  if (next && (live === null || filesHash(next.files) !== newest)) {
+    planned.push({ version: ++version, files: next.files, origin: next.origin })
   }
   return planned
 }
 
 type Project = { id: string; slug: string }
 
-async function liveSource(slug: string, name: string): Promise<string | null> {
+async function liveFiles(slug: string, name: string): Promise<FunctionFiles | null> {
   try {
-    return await readFunctionSource(slug, name)
+    return await readFunctionFiles(slug, name)
   } catch (error) {
     if (error instanceof EdgeFunctionError && error.status === 404) return null
     throw error
   }
 }
 
+export interface DeployOptions {
+  origin: Exclude<VersionOrigin, 'existing'>
+  restoredFrom?: number
+  commitSha?: string
+  /** Keep the function's other live files, for an editor that shows only index.ts. */
+  keepOtherFiles?: boolean
+}
+
 /**
  * Record the planned versions and run `change` (the disk write) in one transaction, so a failed
- * write leaves no version behind. The lock serializes changes to one function.
+ * write leaves no version behind. The lock serializes changes to a project's functions, which share
+ * one import map.
  */
 async function recordChange<T>(
   project: Project,
   name: string,
-  next: { source: string; origin: VersionOrigin; restoredFrom?: number } | null,
+  deploy: { files: FunctionFiles; options: DeployOptions } | null,
   actor: FunctionActor,
-  change: () => Promise<T>
-): Promise<{ result: T; version: number | null }> {
+  change: (files: FunctionFiles) => Promise<T>
+): Promise<{ result: T; version: number | null; changed: boolean }> {
   return prisma.$transaction(
-    async (tx: Prisma.TransactionClient) => {
-      await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`fn:${project.id}:${name}`}, 0))`
+    async (tx) => {
+      await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`fn:${project.id}`}, 0))`
 
       const latest = await tx.projectFunctionVersion.findFirst({
         where: { projectId: project.id, name },
         orderBy: { version: 'desc' },
         select: { version: true, sha256: true },
       })
-      const planned = planVersions({ latest, live: await liveSource(project.slug, name), next })
+      const live = await liveFiles(project.slug, name)
+      const files = { ...(deploy?.options.keepOtherFiles ? live : null), ...deploy?.files }
+      const planned = planVersions({ latest, live, next: deploy && { files, origin: deploy.options.origin } })
       for (const row of planned) {
         // Code found on disk was not written by whoever is deploying now.
         const found = row.origin === 'existing'
+        const { [ENTRY]: source, ...others } = row.files
         await tx.projectFunctionVersion.create({
           data: {
             projectId: project.id,
             name,
             version: row.version,
-            source: row.source,
-            sha256: sourceHash(row.source),
-            sizeBytes: Buffer.byteLength(row.source, 'utf8'),
+            source,
+            otherFiles: Object.keys(others).length ? others : Prisma.DbNull,
+            sha256: filesHash(row.files),
+            sizeBytes: filesSize(row.files),
             origin: row.origin,
-            restoredFrom: found ? null : (next?.restoredFrom ?? null),
+            restoredFrom: found ? null : (deploy?.options.restoredFrom ?? null),
+            commitSha: found ? null : (deploy?.options.commitSha ?? null),
             createdById: found ? null : actor.id,
             createdByEmail: found ? null : actor.email,
           },
@@ -134,32 +143,29 @@ async function recordChange<T>(
           where: { projectId: project.id, name, version: { lte: newest - MAX_VERSIONS } },
         })
       }
-      return { result: await change(), version: newest }
+      const changed = planned.some((p) => p.origin !== 'existing')
+      return { result: await change(files), version: newest, changed }
     },
     { maxWait: 10_000, timeout: 30_000 }
   )
 }
 
-export type VersionedDeploy = DeployedFunction & { version: number }
+export type VersionedDeploy = DeployedFunction & { version: number; changed: boolean }
 
 /** Deploy a function and record the version. Unchanged live code adds no version. */
 export async function deployFunctionVersion(
   project: Project,
   name: unknown,
-  source: unknown,
+  input: FunctionFiles,
   actor: FunctionActor,
-  restoredFrom?: number
+  options: DeployOptions
 ): Promise<VersionedDeploy> {
   const fnName = assertFunctionName(name)
-  const code = assertFunctionSource(source)
-  const { result, version } = await recordChange(
-    project,
-    fnName,
-    { source: code, origin: restoredFrom === undefined ? 'panel' : 'restore', restoredFrom },
-    actor,
-    () => deployFunction(project.slug, fnName, code)
+  const files = normalizeFiles(Object.entries(input).map(([file, content]) => ({ name: file, content })))
+  const { result, version, changed } = await recordChange(project, fnName, { files, options }, actor, (all) =>
+    deployFunction(project.slug, fnName, all)
   )
-  return { ...result, version: version as number }
+  return { ...result, version: version as number, changed }
 }
 
 /** Delete a function's live code. Its history stays, so it can be restored. */
@@ -183,6 +189,7 @@ export async function listFunctionVersions(projectId: string, name: string): Pro
       sha256: true,
       origin: true,
       restoredFrom: true,
+      commitSha: true,
       createdByEmail: true,
       createdAt: true,
     },
@@ -197,14 +204,14 @@ export function parseVersion(value: string): number {
   return version
 }
 
-export async function readFunctionVersion(projectId: string, name: string, version: number): Promise<string> {
+export async function readFunctionVersion(projectId: string, name: string, version: number): Promise<FunctionFiles> {
   assertFunctionName(name)
   const row = await prisma.projectFunctionVersion.findUnique({
     where: { projectId_name_version: { projectId, name, version } },
-    select: { source: true },
+    select: { source: true, otherFiles: true },
   })
   if (!row) throw new EdgeFunctionError(`Version ${version} of "${name}" does not exist`, 404)
-  return row.source
+  return { ...(row.otherFiles as FunctionFiles | null), [ENTRY]: row.source }
 }
 
 /** Put an old version live again, as a new version. */
@@ -214,8 +221,8 @@ export async function restoreFunctionVersion(
   version: number,
   actor: FunctionActor
 ): Promise<VersionedDeploy> {
-  const source = await readFunctionVersion(project.id, name, version)
-  return deployFunctionVersion(project, name, source, actor, version)
+  const files = await readFunctionVersion(project.id, name, version)
+  return deployFunctionVersion(project, name, files, actor, { origin: 'restore', restoredFrom: version })
 }
 
 /** Names that have history but are no longer deployed. */

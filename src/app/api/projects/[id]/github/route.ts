@@ -1,0 +1,90 @@
+import { randomBytes } from 'node:crypto'
+
+import { Prisma } from '@prisma/client'
+import { NextRequest, NextResponse } from 'next/server'
+
+import { recordAudit } from '@/lib/access'
+import { prisma } from '@/lib/db'
+import { githubFailure, loadRepository, requireGithubAccess } from '@/lib/github-access'
+import { GithubError, generateDeployKey, parseBranch, parseDirectory, parseRepository } from '@/lib/github-repo'
+
+interface RouteContext {
+  params: Promise<{ id: string }>
+}
+
+/** What may leave the server: never the private key or the webhook secret. */
+const PUBLIC = { repository: true, branch: true, directory: true, publicKey: true, active: true, createdAt: true }
+
+/** GET: the connection and its newest deployments. */
+export async function GET(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params
+  const auth = await requireGithubAccess(request, id)
+  if ('response' in auth) return auth.response
+  const [connection, deployments] = await Promise.all([
+    prisma.projectRepository.findUnique({ where: { projectId: id }, select: PUBLIC }),
+    prisma.projectDeployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 20 }),
+  ])
+  return NextResponse.json({ connection, deployments })
+}
+
+/** POST { repository, branch, directory }: connect. The webhook secret is in this answer only. */
+export async function POST(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params
+  const auth = await requireGithubAccess(request, id, 'project:update')
+  if ('response' in auth) return auth.response
+  try {
+    const body = await request.json().catch(() => null)
+    const input = {
+      repository: parseRepository(body?.repository),
+      branch: parseBranch(body?.branch ?? 'main'),
+      directory: parseDirectory(body?.directory ?? 'supabase'),
+    }
+    const webhookSecret = randomBytes(32).toString('hex')
+    const connection = await prisma.projectRepository
+      .create({
+        data: { projectId: id, ...input, ...generateDeployKey(`supabase-panel-${auth.project.slug}`), webhookSecret },
+        select: PUBLIC,
+      })
+      .catch((error) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new GithubError('This project is already connected to a repository. Disconnect it first.', 409)
+        }
+        throw error
+      })
+    await recordAudit({
+      action: 'project.github.connect',
+      organizationId: auth.project.organizationId,
+      actorId: auth.session.user.id,
+      actorEmail: auth.session.user.email,
+      targetType: 'project',
+      targetId: id,
+      metadata: input,
+    })
+    return NextResponse.json({ connection, webhookSecret }, { status: 201 })
+  } catch (error) {
+    return githubFailure(error)
+  }
+}
+
+/** DELETE: forget the repository and its key. What was deployed stays. */
+export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  const { id } = await params
+  const auth = await requireGithubAccess(request, id, 'project:update')
+  if ('response' in auth) return auth.response
+  try {
+    const repo = await loadRepository(id)
+    await prisma.projectRepository.deleteMany({ where: { id: repo.id } })
+    await recordAudit({
+      action: 'project.github.disconnect',
+      organizationId: auth.project.organizationId,
+      actorId: auth.session.user.id,
+      actorEmail: auth.session.user.email,
+      targetType: 'project',
+      targetId: id,
+      metadata: { repository: repo.repository },
+    })
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    return githubFailure(error)
+  }
+}

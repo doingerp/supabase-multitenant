@@ -353,7 +353,7 @@ async function containerIsRunning(name: string): Promise<boolean> {
 
 export async function createDatabaseBackup(
   project: { id: string; slug: string },
-  options: { schemas?: string[] } = {}
+  options: { schemas?: string[]; reason?: 'deploy' } = {}
 ): Promise<{ id: string; fileName: string; sizeBytes: number; sha256: string }> {
   const schemas = options.schemas ?? DEFAULT_SCHEMAS
   const at = new Date()
@@ -378,6 +378,7 @@ export async function createDatabaseBackup(
     data: {
       projectId: project.id,
       kind: 'database',
+      reason: options.reason,
       status: 'running',
       fileName,
       filePath,
@@ -789,7 +790,9 @@ export async function pruneBackups(
 
   const filePaths = new Map(rows.map((r) => [r.id, r.filePath]))
   const doomed = selectBackupsToPrune(
-    rows.map((r) => ({ id: r.id, kind: r.kind, createdAt: r.createdAt })),
+    // Backups taken before a deploy have their own quota, so many pushes in a day cannot push out
+    // the daily ones.
+    rows.map((r) => ({ id: r.id, kind: r.reason ? `${r.kind}:${r.reason}` : r.kind, createdAt: r.createdAt })),
     policy
   )
 

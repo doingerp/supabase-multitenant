@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { recordAudit } from './access'
 import { scopeSatisfies, type ApiTokenScope, type PlatformActor } from './api-tokens'
 import { prisma } from './db'
-import { listFunctions, readFunctionSource, restartFunctionsRuntime, type DeployedFunction } from './edge-functions'
+import { listFunctions, readFunctionFiles, restartFunctionsRuntime, type DeployedFunction } from './edge-functions'
 import {
   deleteFunctionKeepingHistory,
   deployFunctionVersion,
@@ -15,6 +15,11 @@ import {
   readFunctionVersion,
   restoreFunctionVersion,
 } from './function-versions'
+import { normalizeFiles } from './function-files'
+import { createProject, deployProject, pauseProject, resumeProject } from './project'
+import type { RuntimeSummary } from './runtime-state'
+import { liveRuntimeStates } from './runtime-state-live'
+import { PER_PROJECT_OPTIONAL } from './slim-compose'
 import { apiUrlFor } from './project-endpoints'
 import { listProjectServices, readServiceLogs } from './project-logs'
 import { applyTenantMigration, listTenantMigrations, runTenantSql } from './tenant-sql'
@@ -32,6 +37,7 @@ import { applyTenantMigration, listTenantMigrations, runTenantSql } from './tena
  */
 export const TOOL_SCOPES: Record<string, ApiTokenScope> = {
   list_organizations: 'read',
+  get_organization: 'read',
   list_projects: 'read',
   get_project: 'read',
   get_project_url: 'read',
@@ -51,6 +57,10 @@ export const TOOL_SCOPES: Record<string, ApiTokenScope> = {
   execute_sql: 'admin',
   apply_migration: 'admin',
   get_logs: 'admin',
+  // Starting and stopping whole projects, as in the platform API.
+  create_project: 'admin',
+  pause_project: 'admin',
+  restore_project: 'admin',
 }
 
 /** Refused, and hidden, when the connection asks for read-only. */
@@ -59,6 +69,18 @@ const WRITE_TOOLS = new Set([
   'delete_edge_function',
   'restore_edge_function_version',
   'apply_migration',
+  'create_project',
+  'pause_project',
+  'restore_project',
+])
+
+/** Tools defined here. `create_project` replaces the package's, which asks for a cloud region and cost. */
+const OWN_TOOLS = new Set([
+  'create_project',
+  'delete_edge_function',
+  'list_edge_function_versions',
+  'get_edge_function_version',
+  'restore_edge_function_version',
 ])
 
 export interface McpContext {
@@ -96,9 +118,16 @@ const LOG_SERVICES: Record<string, string[]> = {
 const DEPLOY_NOTE = `
 
 On this self-hosted panel:
-- Send exactly one file, index.ts. Put helpers in it and import packages by URL, npm: or jsr:.
+- The entrypoint is index.ts. Send every file the function needs, text only: this replaces all its files. Name shared code ../_shared/<file>; each function keeps its own copy.
 - verify_jwt is ignored, because JWT checking is a project-wide setting. The result's "status" says whether the function is public. If it is, check authorization inside the function unless it is meant to be public.
 - Every deploy is kept as a version that restore_edge_function_version can bring back.`
+
+/** A project's state in Supabase Cloud's words, which agents wait for after creating a project. */
+export function cloudStatus(status: string, runtime: RuntimeSummary | null | undefined): string {
+  if (status !== 'active') return status === 'paused' || status === 'stopped' ? 'INACTIVE' : status.toUpperCase()
+  if (!runtime) return 'UNKNOWN'
+  return { running: 'ACTIVE_HEALTHY', degraded: 'ACTIVE_UNHEALTHY', down: 'COMING_UP', missing: 'COMING_UP' }[runtime.state]
+}
 
 export function createPanelMcpServer(ctx: McpContext): Server {
   const { actor } = ctx
@@ -176,16 +205,27 @@ export function createPanelMcpServer(ctx: McpContext): Server {
       orderBy: { createdAt: 'asc' },
       include: { organization: { select: { slug: true } } },
     })
+    const runtime = await liveRuntimeStates(rows.map((p) => p.slug))
     return rows.map((p) => ({
       id: p.slug,
       ref: p.slug,
       organization_id: p.organizationId ?? '',
       organization_slug: p.organization?.slug ?? '',
       name: p.name,
-      status: p.status,
+      status: cloudStatus(p.status, runtime?.[p.slug]),
       created_at: p.createdAt.toISOString(),
       region: 'self-hosted',
     }))
+  }
+  async function switchProject(
+    ref: string,
+    action: 'pause' | 'resume',
+    run: (id: string) => Promise<{ success: boolean; error?: string }>
+  ): Promise<void> {
+    const project = await loadProject(ref)
+    const result = await run(project.id)
+    if (!result.success) throw new McpToolError(result.error ?? `Could not ${action} the project`)
+    await audit(project, `platform.project.${action}`, { slug: project.slug })
   }
   const inPanel = async (): Promise<never> => {
     throw new McpToolError('Do this in the panel')
@@ -195,15 +235,22 @@ export function createPanelMcpServer(ctx: McpContext): Server {
     account: {
       listOrganizations: () =>
         prisma.organization.findMany({ select: { id: true, slug: true, name: true }, orderBy: { createdAt: 'asc' } }),
-      getOrganization: inPanel,
+      async getOrganization(id) {
+        const org = await prisma.organization.findFirst({
+          where: { OR: [{ id }, { slug: id }] },
+          select: { id: true, name: true },
+        })
+        if (!org) throw new McpToolError(`No such organization: ${id}`)
+        return { ...org, plan: 'self-hosted', allowed_release_channels: [], opt_in_tags: [] }
+      },
       listProjects: () => projectRows(),
       async getProject(ref) {
         const [project] = await projectRows((await loadProject(ref)).id)
         return project
       },
-      createProject: inPanel,
-      pauseProject: inPanel,
-      restoreProject: inPanel,
+      createProject: inPanel, // see OWN_TOOLS
+      pauseProject: (ref) => switchProject(ref, 'pause', pauseProject),
+      restoreProject: (ref) => switchProject(ref, 'resume', resumeProject),
     },
     database: {
       async executeSql<T>(ref: string, options: { query: string; parameters?: unknown[]; read_only?: boolean }) {
@@ -267,7 +314,7 @@ export function createPanelMcpServer(ctx: McpContext): Server {
       },
       async getEdgeFunction(ref, name) {
         const project = await loadProject(ref)
-        const content = await readFunctionSource(project.slug, name)
+        const files = await readFunctionFiles(project.slug, name)
         return {
           id: name,
           slug: name,
@@ -275,13 +322,16 @@ export function createPanelMcpServer(ctx: McpContext): Server {
           version: await latestVersion(project, name),
           entrypoint_path: 'index.ts',
           ...(await jwtSetting(project)),
-          files: [{ name: 'index.ts', content }],
+          files: Object.entries(files).map(([file, content]) => ({ name: file, content })),
         }
       },
-      async deployEdgeFunction(ref, { name, files }) {
+      async deployEdgeFunction(ref, { name, files, entrypoint_path }) {
         if (ctx.readOnly) throw new McpToolError('This connection is read-only')
+        if (entrypoint_path.replace(/^\.\//, '') !== 'index.ts') {
+          throw new McpToolError('The entrypoint must be index.ts')
+        }
         const project = await loadProject(ref)
-        const fn = await deployFunctionVersion(project, name, singleFile(files), author)
+        const fn = await deployFunctionVersion(project, name, normalizeFiles(files), author, { origin: 'mcp' })
         await audit(project, 'project.function.deploy', { name: fn.name, version: fn.version, sizeBytes: fn.sizeBytes })
         return describeDeploy(project, fn)
       },
@@ -324,7 +374,48 @@ export function createPanelMcpServer(ctx: McpContext): Server {
     const get = target.extend({ ...fn, ...version })
     const remove = target.extend(fn)
 
+    const create = z.object({
+      name: z.string().min(1).max(60),
+      organization_id: z.string().describe('The organization ID or slug'),
+      services: z
+        .array(z.enum(PER_PROJECT_OPTIONAL))
+        .default(['functions', 'storage'])
+        .describe('Optional services. Database, Auth and the data API are always included. Each uses memory on the server.'),
+    })
+
     return {
+      // A connection limited to one project cannot make others.
+      ...(!ctx.projectSlug && {
+        create_project: {
+          description:
+            'Creates a project on this server and starts it. Ask the user which organization to use. It takes a few minutes: call get_project, waiting between checks, until status is ACTIVE_HEALTHY before using its database. If it stays COMING_UP for more than 10 minutes, tell the user to look at the project in the panel.',
+          parameters: create,
+          outputSchema: any,
+          annotations: { title: 'Create project', ...hints(false, false) },
+          execute: async (args) => {
+            const { name, organization_id, services } = create.parse(args)
+            const org = await prisma.organization.findFirst({
+              where: { OR: [{ id: organization_id }, { slug: organization_id }] },
+              select: { id: true },
+            })
+            if (!org) throw new McpToolError(`No such organization: ${organization_id}`)
+            const made = await createProject(name, actor.userId, undefined, {
+              organizationId: org.id,
+              enabledServices: services,
+            })
+            if (!made.success || !made.project) throw new McpToolError(made.error ?? 'The project could not be created')
+            const project = made.project
+            await audit(project, 'platform.project.created', { name, slug: project.slug })
+            // Starting takes longer than clients wait for an answer.
+            void deployProject(project.id)
+              .then((r) => {
+                if (!r.success) console.error(`[mcp] starting ${project.slug} failed:`, r.error)
+              })
+              .catch((error) => console.error(`[mcp] starting ${project.slug} failed:`, error))
+            return { id: project.slug, name: project.name, status: 'COMING_UP' }
+          },
+        },
+      }),
       list_edge_function_versions: {
         description: "Lists a function's saved versions, newest first. Without a function, lists deleted functions that can be restored.",
         parameters: list,
@@ -343,7 +434,7 @@ export function createPanelMcpServer(ctx: McpContext): Server {
         annotations: { title: 'Get Edge Function version', ...hints(true, false) },
         execute: async (args) => {
           const project = await projectOf(args)
-          return { source: await readFunctionVersion(project.id, args.function_slug as string, args.version as number) }
+          return { files: await readFunctionVersion(project.id, args.function_slug as string, args.version as number) }
         },
       },
       restore_edge_function_version: {
@@ -380,17 +471,6 @@ export function createPanelMcpServer(ctx: McpContext): Server {
   return server
 }
 
-/** The panel stores one file per function, so refuse what it would silently drop. */
-export function singleFile(files: { name: string; content: string }[]): string {
-  if (files.length !== 1 || files[0].name.replace(/^\.\//, '') !== 'index.ts') {
-    throw new McpToolError(
-      `Send exactly one file named index.ts (got: ${files.map((f) => f.name).join(', ') || 'none'}). ` +
-        'Put helpers in that file, and import packages by URL, npm: or jsr: instead of a deno.json.'
-    )
-  }
-  return files[0].content
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Handler = (request: any, ctx: any) => Promise<any>
 
@@ -410,8 +490,10 @@ function serveAllowedTools(main: Server, extra: Server, ctx: McpContext): void {
   const calls = { main: handlerOf(main, 'tools/call'), extra: handlerOf(extra, 'tools/call') }
 
   main.setRequestHandler('tools/list', async (request, extraCtx) => {
-    const results = await Promise.all(lists.map((list) => list(request, extraCtx)))
-    const tools = results.flatMap((r) => r.tools as { name: string; description: string }[])
+    const [theirs, ours] = (await Promise.all(lists.map((list) => list(request, extraCtx)))).map(
+      (r) => r.tools as { name: string; description: string }[]
+    )
+    const tools = [...theirs.filter((t) => !OWN_TOOLS.has(t.name)), ...ours]
     return {
       tools: tools
         .filter((t) => toolAllowed(t.name, ctx))
@@ -429,7 +511,6 @@ function serveAllowedTools(main: Server, extra: Server, ctx: McpContext): void {
           : `This token has scope "${ctx.actor.scope}"; "${needs}" is required`
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: { message: reason } }) }] }
     }
-    const own = /_edge_function_versions?$|^delete_edge_function$/.test(name)
-    return (own ? calls.extra : calls.main)(request, extraCtx)
+    return (OWN_TOOLS.has(name) ? calls.extra : calls.main)(request, extraCtx)
   })
 }

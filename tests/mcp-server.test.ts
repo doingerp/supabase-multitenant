@@ -2,7 +2,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ApiTokenScope } from '../src/lib/api-tokens'
-import { TOOL_SCOPES, createPanelMcpServer, singleFile, toolAllowed } from '../src/lib/mcp-server'
+import { TOOL_SCOPES, cloudStatus, createPanelMcpServer, toolAllowed } from '../src/lib/mcp-server'
 
 // `access` loads the sign-in stack, which needs a Next.js server.
 vi.mock('../src/lib/access', () => ({ recordAudit: async () => undefined }))
@@ -53,7 +53,11 @@ describe('panel MCP server (spec 014 US2)', () => {
       [{ scope: 'read' }, 'deploy_edge_function'],
       [{ scope: 'write' }, 'execute_sql'],
       [{ scope: 'admin', readOnly: true }, 'apply_migration'],
-      [{ scope: 'admin' }, 'create_project'],
+      [{ scope: 'admin' }, 'get_cost'],
+      [{ scope: 'write' }, 'pause_project'],
+      [{ scope: 'admin', readOnly: true }, 'create_project'],
+      [{ scope: 'admin', project: 'p-1' }, 'create_project'],
+      [{ scope: 'admin', project: 'p-1' }, 'pause_project'],
       [{ scope: 'admin' }, 'constructor'],
     ] as const) {
       const result = await rpc(ctx, 'tools/call', { name, arguments: {} })
@@ -67,15 +71,23 @@ describe('panel MCP server (spec 014 US2)', () => {
     expect(tools.map((t: { name: string }) => t.name)).not.toContain('list_projects')
   })
 
+  it('creates a project without asking for a cloud region or a cost', async () => {
+    const { tools } = await rpc({ scope: 'admin' }, 'tools/list')
+    const found = tools.filter((t: { name: string }) => t.name === 'create_project')
+    expect(found).toHaveLength(1)
+    expect(Object.keys(found[0].inputSchema.properties).sort()).toEqual(['name', 'organization_id', 'services'])
+  })
+
+  it('reports a project as healthy only when it runs', () => {
+    expect(cloudStatus('active', { state: 'running', problems: [] })).toBe('ACTIVE_HEALTHY')
+    expect(cloudStatus('active', { state: 'missing', problems: [] })).toBe('COMING_UP')
+    expect(cloudStatus('active', null)).toBe('UNKNOWN')
+    expect(cloudStatus('paused', { state: 'down', problems: [] })).toBe('INACTIVE')
+  })
+
   it('read-only hides everything that changes something', () => {
     const ctx = { actor: actor('admin'), readOnly: true }
     expect(toolAllowed('restore_edge_function_version', ctx)).toBe(false)
     expect(toolAllowed('execute_sql', ctx)).toBe(true) // runs in a read-only transaction
-  })
-
-  it('refuses files it would have to drop', () => {
-    expect(singleFile([{ name: './index.ts', content: 'x' }])).toBe('x')
-    expect(() => singleFile([{ name: 'index.ts', content: 'x' }, { name: 'deno.json', content: '{}' }])).toThrow(/deno\.json/)
-    expect(() => singleFile([])).toThrow()
   })
 })

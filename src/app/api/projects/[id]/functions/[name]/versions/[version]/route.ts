@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   if ('response' in auth && auth.response) return auth.response
   try {
     const version = parseVersion(raw)
-    return NextResponse.json({ name, version, source: await readFunctionVersion(auth.project.id, name, version) })
+    return NextResponse.json({ name, version, files: await readFunctionVersion(auth.project.id, name, version) })
   } catch (error) {
     if (error instanceof EdgeFunctionError) {
       return NextResponse.json({ error: error.message }, { status: error.status })

@@ -44,9 +44,9 @@ export function ProjectUsage({ projectId }: { projectId: string }) {
   )
 
   return (
-    <section className="mt-6 rounded-xl border border-border bg-card">
+    <section className="rounded-xl border border-border bg-card">
       <header className="border-b border-border px-5 py-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Usage</h2>
+        <h2 className="text-sm font-medium text-foreground">Usage</h2>
       </header>
       {error ? (
         <p className="px-5 py-4 text-sm text-red-400">{error}</p>

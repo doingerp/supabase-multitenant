@@ -1,0 +1,331 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+
+interface Connection {
+  repository: string
+  branch: string
+  directory: string
+  publicKey: string
+  active: boolean
+}
+
+interface Deployment {
+  id: string
+  trigger: string
+  status: string
+  commitSha: string | null
+  commitMessage: string | null
+  log: string
+  actorEmail: string | null
+  createdAt: string
+}
+
+interface Plan {
+  commitSha: string
+  commitMessage: string
+  migrations: { version: string; file: string; late: boolean }[]
+  functions: { name: string; change: 'new' | 'changed' | 'same' }[]
+  notes: string[]
+}
+
+const FIELD = 'w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-sm'
+const PRIMARY = 'rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground disabled:opacity-50'
+const PLAIN = 'rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50'
+const STATUS: Record<string, string> = { succeeded: 'text-emerald-400', failed: 'text-red-400' }
+
+function CopyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs text-muted-foreground">
+        <span>{label}</span>
+        <button className="hover:underline" onClick={() => void navigator.clipboard.writeText(value)}>
+          Copy
+        </button>
+      </div>
+      <code className="block overflow-x-auto whitespace-nowrap rounded-md border border-border bg-background px-3 py-2 text-xs">
+        {value}
+      </code>
+    </div>
+  )
+}
+
+/** Connect a project to a GitHub repository, review a deploy, and see past ones (spec 014 US3). */
+export function ProjectGithub({ projectId, canConnect }: { projectId: string; canConnect: boolean }) {
+  const [connection, setConnection] = useState<Connection | null | undefined>(undefined)
+  const [deployments, setDeployments] = useState<Deployment[]>([])
+  const [form, setForm] = useState({ repository: '', branch: 'main', directory: 'supabase' })
+  const [secret, setSecret] = useState<string | null>(null)
+  const [plan, setPlan] = useState<Plan | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const base = `/api/projects/${projectId}/github`
+
+  const load = useCallback(async () => {
+    const r = await fetch(base)
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) return setError(j.error ?? 'Could not load the GitHub connection')
+    setConnection(j.connection)
+    setDeployments(j.deployments)
+  }, [base])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const running = deployments.some((d) => d.status === 'queued' || d.status === 'running')
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => void load(), 2000)
+    return () => clearInterval(timer)
+  }, [running, load])
+
+  async function send(name: string, path: string, method: string, body?: object) {
+    setBusy(name)
+    setError(null)
+    try {
+      const r = await fetch(base + path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (r.ok) return j
+      setError(j.error ?? 'The request failed')
+    } catch {
+      setError('The panel could not be reached')
+    } finally {
+      setBusy(null)
+    }
+    return null
+  }
+
+  async function connect() {
+    const j = await send('connect', '', 'POST', form)
+    if (!j) return
+    setSecret(j.webhookSecret)
+    setConnection(j.connection)
+  }
+
+  async function disconnect() {
+    if (!window.confirm('Disconnect the repository? Pushes stop deploying. What is live stays live.')) return
+    if (!(await send('disconnect', '', 'DELETE'))) return
+    setSecret(null)
+    setPlan(null)
+    await load()
+  }
+
+  async function check() {
+    setPlan(null)
+    const j = await send('check', '/check', 'POST')
+    if (j) setPlan(j.plan)
+  }
+
+  async function markApplied() {
+    if (!plan) return
+    const question = `Mark ${plan.migrations.length} migration(s) as already applied? They will never run on this database.`
+    if (!window.confirm(question)) return
+    if (await send('baseline', '/baseline', 'POST', { commitSha: plan.commitSha })) await check()
+  }
+
+  async function deploy() {
+    if (!plan || !(await send('deploy', '/deploy', 'POST', { commitSha: plan.commitSha }))) return
+    setPlan(null)
+    await load()
+  }
+
+  if (connection === undefined) {
+    return <p className="mt-6 text-sm text-muted-foreground">{error ?? 'Loading…'}</p>
+  }
+
+  return (
+    <section className="rounded-xl border border-border bg-card">
+      <div className="border-b border-border px-5 py-3">
+        <h2 className="text-sm font-medium text-foreground">Repository</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          A push to the branch applies new files from <code>migrations</code> and deploys <code>functions</code>.
+        </p>
+      </div>
+      <div className="space-y-5 px-5 py-4">
+        {error && <p className="whitespace-pre-wrap text-sm text-red-400">{error}</p>}
+
+        {!connection && !canConnect && <p className="text-sm text-muted-foreground">No repository is connected.</p>}
+        {!connection && canConnect && (
+          <div className="space-y-3">
+            <label className="block text-xs text-muted-foreground">
+              Repository
+              <input
+                className={`mt-1 ${FIELD}`}
+                placeholder="owner/name"
+                value={form.repository}
+                onChange={(e) => setForm({ ...form, repository: e.target.value })}
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs text-muted-foreground">
+                Branch
+                <input
+                  className={`mt-1 ${FIELD}`}
+                  value={form.branch}
+                  onChange={(e) => setForm({ ...form, branch: e.target.value })}
+                />
+              </label>
+              <label className="block text-xs text-muted-foreground">
+                Folder
+                <input
+                  className={`mt-1 ${FIELD}`}
+                  value={form.directory}
+                  onChange={(e) => setForm({ ...form, directory: e.target.value })}
+                />
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Everyone who can push to this branch will be able to change this project&apos;s database and functions.
+            </p>
+            <button className={PRIMARY} disabled={!!busy || !form.repository} onClick={() => void connect()}>
+              Connect repository
+            </button>
+          </div>
+        )}
+
+        {connection && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span>
+                <span className="font-mono">{connection.repository}</span>{' '}
+                <span className="text-muted-foreground">
+                  · {connection.branch} · {connection.directory}/ ·{' '}
+                  {connection.active ? 'pushes deploy' : 'waiting for the first deploy'}
+                </span>
+              </span>
+              {canConnect && (
+                <button
+                  className="text-xs text-red-400 hover:underline"
+                  disabled={!!busy}
+                  onClick={() => void disconnect()}
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+
+            {(!connection.active || secret) && (
+              <ol className="list-decimal space-y-4 pl-5 text-sm">
+                <li className="space-y-2">
+                  <p>
+                    Add this key under{' '}
+                    <a
+                      className="underline"
+                      href={`https://github.com/${connection.repository}/settings/keys/new`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Settings → Deploy keys
+                    </a>
+                    . Leave &quot;Allow write access&quot; off.
+                  </p>
+                  <CopyField label="Deploy key" value={connection.publicKey} />
+                </li>
+                <li className="space-y-2">
+                  <p>
+                    Add a webhook under{' '}
+                    <a
+                      className="underline"
+                      href={`https://github.com/${connection.repository}/settings/hooks/new`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Settings → Webhooks
+                    </a>
+                    , with content type <code>application/json</code> and just the push event.
+                  </p>
+                  <CopyField label="Payload URL" value={`${window.location.origin}/api/github/webhook/${projectId}`} />
+                  {secret ? (
+                    <CopyField label="Secret (shown once)" value={secret} />
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      The secret was shown once. If it is lost, disconnect and connect again.
+                    </p>
+                  )}
+                </li>
+                <li>Check the repository below, and run the first deploy. After it, pushes deploy by themselves.</li>
+              </ol>
+            )}
+
+            <button className={PLAIN} disabled={!!busy || running} onClick={() => void check()}>
+              {busy === 'check' ? 'Reading the repository…' : 'Check repository'}
+            </button>
+
+            {plan && (
+              <div className="space-y-3 rounded-md border border-border p-4 text-sm">
+                <p>
+                  Commit <span className="font-mono">{plan.commitSha.slice(0, 7)}</span> {plan.commitMessage}
+                </p>
+                <div>
+                  <p className="text-xs text-muted-foreground">Migrations to run, after a backup</p>
+                  {plan.migrations.length === 0 && <p>None</p>}
+                  {plan.migrations.map((m) => (
+                    <p key={m.version} className="font-mono text-xs">
+                      {m.file}
+                      {m.late && ' (older than the newest applied one)'}
+                    </p>
+                  ))}
+                  {plan.migrations.length > 0 && (
+                    <button
+                      className="mt-1 text-xs underline disabled:opacity-50"
+                      disabled={!!busy}
+                      onClick={() => void markApplied()}
+                    >
+                      This database already has these changes: mark them as applied
+                    </button>
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Functions</p>
+                  {plan.functions.length === 0 && <p>None</p>}
+                  {plan.functions.map((f) => (
+                    <p key={f.name} className="font-mono text-xs">
+                      {f.name} ({f.change === 'same' ? 'unchanged' : f.change})
+                    </p>
+                  ))}
+                </div>
+                {plan.notes.map((n) => (
+                  <p key={n} className="text-xs text-amber-300">
+                    {n}
+                  </p>
+                ))}
+                <button className={PRIMARY} disabled={!!busy} onClick={() => void deploy()}>
+                  Deploy this commit
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {deployments.length > 0 && (
+          <div>
+            <h3 className="mb-1 text-xs font-semibold text-muted-foreground">Deployments</h3>
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {deployments.map((d, i) => (
+                <li key={d.id} className="px-3 py-2 text-xs">
+                  <details open={i === 0}>
+                    <summary className="cursor-pointer">
+                      <span className={STATUS[d.status] ?? 'text-sky-300'}>{d.status}</span>{' '}
+                      <span className="font-mono">{d.commitSha?.slice(0, 7)}</span> {d.commitMessage}{' '}
+                      <span className="text-muted-foreground">
+                        · {d.trigger === 'push' ? 'push' : `by ${d.actorEmail ?? 'a user'}`} ·{' '}
+                        {new Date(d.createdAt).toLocaleString()}
+                      </span>
+                    </summary>
+                    <pre className="mt-2 overflow-auto whitespace-pre-wrap">{d.log || 'Waiting…'}</pre>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

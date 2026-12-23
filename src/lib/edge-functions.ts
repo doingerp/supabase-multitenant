@@ -3,6 +3,17 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { EdgeFunctionError } from './edge-function-error'
+import {
+  ENTRY,
+  diskLayout,
+  filesSize,
+  fromDiskLayout,
+  importScope,
+  normalizeFiles,
+  parseJsonc,
+  type FunctionFiles,
+} from './function-files'
 import { getProjectsBasePath } from './paths'
 
 const execAsync = promisify(exec)
@@ -20,15 +31,7 @@ const RESERVED = new Set(['main'])
 
 export const FUNCTION_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/
 
-export class EdgeFunctionError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400
-  ) {
-    super(message)
-    this.name = 'EdgeFunctionError'
-  }
-}
+export { EdgeFunctionError }
 
 /** Validate a function name: lowercase letters, digits, `-` and `_`, and never a runtime folder. */
 export function assertFunctionName(name: unknown): string {
@@ -40,9 +43,6 @@ export function assertFunctionName(name: unknown): string {
   if (RESERVED.has(name)) throw new EdgeFunctionError(`"${name}" is reserved by the edge runtime`)
   return name
 }
-
-/** Max source size accepted from the panel (one file). */
-export const MAX_SOURCE_BYTES = 512 * 1024
 
 export function functionsDir(slug: string): string {
   return path.join(getProjectsBasePath(), slug, 'docker', 'volumes', 'functions')
@@ -74,7 +74,8 @@ export async function listFunctions(slug: string): Promise<EdgeFunctionInfo[]> {
     const index = path.join(dir, entry.name, 'index.ts')
     try {
       const stat = await fs.stat(index)
-      out.push({ name: entry.name, updatedAt: stat.mtime.toISOString(), sizeBytes: stat.size })
+      const sizeBytes = await folderSize(path.join(dir, entry.name))
+      out.push({ name: entry.name, updatedAt: stat.mtime.toISOString(), sizeBytes })
     } catch {
       // A folder without index.ts is not a deployable function.
     }
@@ -82,49 +83,123 @@ export async function listFunctions(slug: string): Promise<EdgeFunctionInfo[]> {
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export async function readFunctionSource(slug: string, name: string): Promise<string> {
-  assertFunctionName(name)
-  try {
-    return await fs.readFile(path.join(functionsDir(slug), name, 'index.ts'), 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new EdgeFunctionError(`Function "${name}" does not exist`, 404)
-    }
-    throw error
+/** Regular files under a folder, as `/`-separated paths. Links and hidden files are left out. */
+async function walk(dir: string, prefix = ''): Promise<string[]> {
+  const out: string[] = []
+  for (const entry of await fs.readdir(path.join(dir, prefix), { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue
+    const name = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) out.push(...(await walk(dir, name)))
+    else if (entry.isFile()) out.push(name)
   }
+  return out
 }
 
-export function assertFunctionSource(source: unknown): string {
-  if (typeof source !== 'string' || source.trim() === '') {
-    throw new EdgeFunctionError('`source` must be the non-empty contents of index.ts')
+async function folderSize(dir: string): Promise<number> {
+  const sizes = await Promise.all((await walk(dir)).map(async (f) => (await fs.stat(path.join(dir, f))).size))
+  return sizes.reduce((a, b) => a + b, 0)
+}
+
+/** All files of a deployed function, named as they were deployed. */
+export async function readFunctionFiles(slug: string, name: string): Promise<FunctionFiles> {
+  assertFunctionName(name)
+  const dir = path.join(functionsDir(slug), name)
+  const exists = await fs.access(path.join(dir, ENTRY)).then(() => true).catch(() => false)
+  if (!exists) throw new EdgeFunctionError(`Function "${name}" does not exist`, 404)
+  const disk: FunctionFiles = {}
+  for (const file of await walk(dir)) disk[file] = await fs.readFile(path.join(dir, file), 'utf8')
+  return fromDiskLayout(name, disk)
+}
+
+export async function readFunctionSource(slug: string, name: string): Promise<string> {
+  return (await readFunctionFiles(slug, name))[ENTRY]
+}
+
+/** Set or remove a function's scope in the import map the runtime uses for all functions. */
+async function writeImportScope(slug: string, name: string, scope: Record<string, string> | null): Promise<void> {
+  const file = path.join(functionsDir(slug), 'deno.jsonc')
+  const text = await fs.readFile(file, 'utf8').catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '{}'
+    throw error
+  })
+  const key = `./${name}/`
+  let config: Record<string, unknown>
+  try {
+    config = parseJsonc(text)
+  } catch {
+    if (!scope && !text.includes(key)) return
+    throw new EdgeFunctionError('functions/deno.jsonc on the server is not valid JSON', 500)
   }
-  if (Buffer.byteLength(source, 'utf8') > MAX_SOURCE_BYTES) {
-    throw new EdgeFunctionError(`Function source is larger than ${MAX_SOURCE_BYTES / 1024} KiB`)
+  const scopes = { ...(config.scopes as Record<string, unknown> | undefined) }
+  if (JSON.stringify(scopes[key] ?? null) === JSON.stringify(scope)) return
+  if (scope) scopes[key] = scope
+  else delete scopes[key]
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
+  await fs.writeFile(tmp, `${JSON.stringify({ ...config, scopes }, null, 2)}\n`, { mode: 0o644 })
+  await fs.rename(tmp, file)
+}
+
+/** Projects made from an older Supabase copy have a runtime router without an import map. */
+async function assertImportMapUsed(slug: string): Promise<void> {
+  const router = await fs.readFile(path.join(functionsDir(slug), 'main', ENTRY), 'utf8').catch(() => '')
+  if (!router.includes('deno.jsonc')) {
+    throw new EdgeFunctionError(
+      "This project's function runtime is too old to use imports from a deno.json. Import packages by URL, npm: or jsr: in the code."
+    )
   }
-  // Postgres text cannot hold NUL, and it is never valid in TypeScript source.
-  if (source.includes('\0')) throw new EdgeFunctionError('Function source must be a text file')
-  return source
 }
 
 /**
- * Write (create or replace) a function's `index.ts`, atomically. This keeps no history: callers
- * that change a project's live code use `deployFunctionVersion` in `function-versions.ts`.
+ * Write (create or replace) a function, swapping its whole folder in one step. This keeps no
+ * history: callers that change live code use `deployFunctionVersion` in `function-versions.ts`.
  */
-export async function deployFunction(slug: string, name: string, input: unknown): Promise<DeployedFunction> {
+export async function deployFunction(
+  slug: string,
+  name: string,
+  input: string | FunctionFiles
+): Promise<DeployedFunction> {
   assertFunctionName(name)
-  const source = assertFunctionSource(input)
-  const dir = path.join(functionsDir(slug), name)
-  await fs.mkdir(dir, { recursive: true })
-  const target = path.join(dir, 'index.ts')
-  const replaced = await fs
-    .access(target)
-    .then(() => true)
-    .catch(() => false)
-  const tmp = `${target}.tmp-${process.pid}-${Date.now()}`
-  await fs.writeFile(tmp, source, { mode: 0o644 })
-  await fs.rename(tmp, target)
-  const stat = await fs.stat(target)
-  return { name, updatedAt: stat.mtime.toISOString(), sizeBytes: stat.size, replaced }
+  const files = normalizeFiles(
+    typeof input === 'string'
+      ? [{ name: ENTRY, content: input }]
+      : Object.entries(input).map(([file, content]) => ({ name: file, content }))
+  )
+  const scope = importScope(name, files)
+  if (scope) await assertImportMapUsed(slug)
+
+  const base = functionsDir(slug)
+  const target = path.join(base, name)
+  const id = `${process.pid}-${Date.now()}`
+  const fresh = path.join(base, `.new-${name}-${id}`)
+  const old = path.join(base, `.old-${name}-${id}`)
+  await fs.mkdir(base, { recursive: true })
+  let replaced = false
+  try {
+    for (const [file, content] of Object.entries(diskLayout(name, files))) {
+      const full = path.join(fresh, file)
+      await fs.mkdir(path.dirname(full), { recursive: true })
+      await fs.writeFile(full, content, { mode: 0o644 })
+    }
+    try {
+      await fs.rename(target, old)
+      replaced = true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    try {
+      await fs.rename(fresh, target)
+      await writeImportScope(slug, name, scope)
+    } catch (error) {
+      await fs.rm(target, { recursive: true, force: true })
+      if (replaced) await fs.rename(old, target)
+      throw error
+    }
+  } finally {
+    await fs.rm(fresh, { recursive: true, force: true })
+    await fs.rm(old, { recursive: true, force: true })
+  }
+  const stat = await fs.stat(path.join(target, ENTRY))
+  return { name, updatedAt: stat.mtime.toISOString(), sizeBytes: filesSize(files), replaced }
 }
 
 /**
@@ -167,6 +242,7 @@ export async function deleteFunction(slug: string, name: string): Promise<void> 
     throw new EdgeFunctionError(`Function "${name}" does not exist`, 404)
   }
   await fs.rm(dir, { recursive: true, force: true })
+  await writeImportScope(slug, name, null)
 }
 
 /**

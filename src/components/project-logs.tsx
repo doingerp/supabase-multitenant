@@ -86,9 +86,9 @@ export function ProjectLogs({ projectId }: { projectId: string }) {
 
   const field = 'rounded-md border border-border bg-background px-2 py-1 text-sm'
   return (
-    <section className="mt-6 rounded-xl border border-border bg-card">
+    <section className="rounded-xl border border-border bg-card">
       <header className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-4">
-        <h2 className="mr-auto text-sm font-semibold uppercase tracking-wide text-muted-foreground">Logs</h2>
+        <h2 className="mr-auto text-sm font-medium text-foreground">Service</h2>
         <select className={field} value={service} onChange={(e) => setService(e.target.value)} aria-label="Service">
           {services.map((s) => (
             <option key={s} value={s}>{s}</option>

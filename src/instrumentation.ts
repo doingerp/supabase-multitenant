@@ -35,6 +35,15 @@ export async function register(): Promise<void> {
     }
 
     try {
+      const { resumeDeployments } = await import('./lib/github-deploy')
+      await resumeDeployments()
+    } catch (error) {
+      console.error(
+        `[instrumentation] GitHub deployments were not resumed: ${error instanceof Error ? error.message : error}`
+      )
+    }
+
+    try {
       // The panel's own host as a file-provider route, so a redeploy needs no Docker re-discovery
       // and does not answer 503 for minutes (#108).
       const { ensurePanelFileRoute } = await import('./lib/traefik')

@@ -16,6 +16,15 @@ function failure(error: unknown) {
   return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
 }
 
+function isFiles(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((v) => typeof v === 'string')
+  )
+}
+
 /** GET: the project's deployed edge functions (#149). */
 export async function GET(request: NextRequest, { params }: RouteContext) {
   const { id } = await params
@@ -34,23 +43,29 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   }
 }
 
-/** POST { name, source }: create or replace a function. Served at /functions/v1/<name> at once. */
+/**
+ * POST { name, files } replaces all of a function's files; { name, source } replaces index.ts only.
+ * It is served at /functions/v1/<name> at once.
+ */
 export async function POST(request: NextRequest, { params }: RouteContext) {
   const { id } = await params
   const auth = await requireProjectPermission(request, id, 'project:deploy')
   if ('response' in auth && auth.response) return auth.response
 
-  let body: { name?: unknown; source?: unknown }
+  let body: { name?: unknown; source?: unknown; files?: unknown }
   try {
     body = await request.json()
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
   try {
-    const fn = await deployFunctionVersion(auth.project, body.name, body.source, {
-      id: auth.session.user.id,
-      email: auth.session.user.email ?? null,
-    })
+    const fn = await deployFunctionVersion(
+      auth.project,
+      body.name,
+      isFiles(body.files) ? body.files : { 'index.ts': typeof body.source === 'string' ? body.source : '' },
+      { id: auth.session.user.id, email: auth.session.user.email ?? null },
+      { origin: 'panel', keepOtherFiles: !isFiles(body.files) }
+    )
     // A replaced function may still be held by a running worker; drop them so the new code serves.
     if (fn.replaced) await restartFunctionsRuntime(auth.project.slug)
     await recordAudit({
