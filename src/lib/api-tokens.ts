@@ -81,6 +81,8 @@ export interface PlatformActor {
   scope: ApiTokenScope
   tokenId?: string
   tokenName?: string
+  /** Set when the token is limited to one project. */
+  projectId?: string | null
 }
 
 /**
@@ -121,6 +123,7 @@ export async function resolvePlatformActor(request: Request): Promise<PlatformAc
       scope: (record.scope as ApiTokenScope) ?? 'admin',
       tokenId: record.id,
       tokenName: record.name,
+      projectId: record.projectId,
     }
   }
 
@@ -134,11 +137,17 @@ export async function resolvePlatformActor(request: Request): Promise<PlatformAc
 /** The actor, or a 401/403 explaining why not — the shape every protected route wants. */
 export async function requirePlatformAccess(
   request: Request,
-  required: ApiTokenScope = 'read'
+  required: ApiTokenScope = 'read',
+  options: { allowProjectToken?: boolean } = {}
 ): Promise<PlatformActor> {
   const actor = await resolvePlatformActor(request)
   if (!actor) {
     throw new ApiTokenError('Sign in, or send an API token as `Authorization: Bearer <token>`', 401)
+  }
+  // Platform routes reach every project, so a project token is refused unless a route opts in and
+  // enforces the limit itself.
+  if (actor.projectId && !options.allowProjectToken) {
+    throw new ApiTokenError('This token is limited to one project and works only on /api/mcp', 403)
   }
   if (!scopeSatisfies(actor.scope, required)) {
     throw new ApiTokenError(`This token has scope "${actor.scope}"; "${required}" is required`, 403)

@@ -22,6 +22,7 @@ export async function GET(request: Request) {
       select: {
         id: true, name: true, prefix: true, scope: true,
         createdAt: true, lastUsedAt: true, expiresAt: true, revokedAt: true,
+        project: { select: { slug: true, name: true } },
       },
     })
     return Response.json({ tokens })
@@ -38,6 +39,8 @@ export async function POST(request: Request) {
       name?: string
       scope?: string
       expiresInDays?: number
+      /** Slug or id: limits the token to the MCP endpoint and this project. */
+      project?: string
     }
     const name = (body.name ?? '').trim() || 'API token'
     const scope = (body.scope ?? 'admin') as ApiTokenScope
@@ -48,6 +51,14 @@ export async function POST(request: Request) {
       )
     }
 
+    let projectId: string | null = null
+    if (body.project) {
+      const ref = String(body.project)
+      const project = await prisma.project.findFirst({ where: { OR: [{ slug: ref }, { id: ref }] } })
+      if (!project) return Response.json({ error: 'No such project' }, { status: 404 })
+      projectId = project.id
+    }
+
     const { token, tokenHash, prefix } = mintApiToken()
     const record = await prisma.apiToken.create({
       data: {
@@ -56,11 +67,15 @@ export async function POST(request: Request) {
         prefix,
         scope,
         createdById: actor.userId,
+        projectId,
         expiresAt: body.expiresInDays
           ? new Date(Date.now() + body.expiresInDays * 24 * 60 * 60 * 1000)
           : null,
       },
-      select: { id: true, name: true, prefix: true, scope: true, createdAt: true, expiresAt: true },
+      select: {
+        id: true, name: true, prefix: true, scope: true, createdAt: true, expiresAt: true,
+        project: { select: { slug: true, name: true } },
+      },
     })
 
     await prisma.auditLog
@@ -70,7 +85,7 @@ export async function POST(request: Request) {
           targetType: 'api_token',
           targetId: record.id,
           actorId: actor.userId,
-          metadata: { name, scope, via: actor.kind },
+          metadata: { name, scope, projectId, via: actor.kind },
         },
       })
       .catch(() => undefined)

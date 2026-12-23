@@ -4,7 +4,7 @@
 
 **Feature Directory**: `specs/014-git-workflow-and-branching/`
 **Created**: 2026-12-23
-**Status**: Approved by the owner on 2026-12-23. US1 is built and tested locally on `feat/function-versions`, not yet deployed; US2 to US4 are not started.
+**Status**: Approved by the owner on 2026-12-23. US1 and US2 are built and tested locally on `feat/function-versions`, not yet deployed; US3 and US4 are not started.
 **Authority**: `.specify/memory/constitution.md`, ADR-0003
 **Input**: Owner request: "supabase branching, edge function create through UI and through MCP, GitHub integration and version control. No problem if it is for one server."
 
@@ -31,7 +31,7 @@ Deploying an edge function saves it as a numbered version. A developer sees who 
 
 ### User Story 2 - An AI agent manages functions through MCP (Priority: P1)
 
-A developer connects Claude, Cursor or another MCP client with a panel API token. The agent lists, reads, deploys, restores and deletes functions, reads their logs, and runs SQL.
+A developer connects Claude, Cursor or another MCP client with a panel API token. The agent lists, reads, deploys, restores and deletes functions, reads their logs, and runs SQL. The tools are Supabase's own MCP package running on the panel's operations. Studio's built-in MCP is not used: it has no function tools, no login, and serves one project.
 
 **Why this priority**: requested directly, and most of the operations already exist behind the panel.
 
@@ -41,6 +41,8 @@ A developer connects Claude, Cursor or another MCP client with a panel API token
 
 1. **Given** a `read` token, **When** the agent tries to deploy, **Then** it is refused.
 2. **Given** a revoked or expired token, **When** any tool is called, **Then** it is refused.
+3. **Given** a token limited to one project, **When** it is used for another project or on another API route, **Then** it is refused.
+4. **Given** a read-only connection, **When** SQL tries to write or leave its transaction, **Then** nothing changes.
 
 ---
 
@@ -89,6 +91,7 @@ Creating a branch, by hand or by opening a pull request, starts a small project 
 - **FR-004**: All deploy paths (panel, MCP, GitHub, branch merge) MUST use the same versioned deploy function.
 - **FR-005**: Webhooks MUST be authenticated by signature, and repository credentials stored under the tenant secret rules (#113).
 - **FR-006**: A branch MUST be isolated from its parent in the same way as any two projects.
+- **FR-007**: The MCP server MUST expose only tools on an explicit allowlist, each with a minimum token scope.
 
 ### Key Entities
 
@@ -107,6 +110,7 @@ Creating a branch, by hand or by opening a pull request, starts a small project 
 
 - One server. Branch count is limited by its memory, and idle branches can be paused.
 - Function secrets are not versioned.
+- JWT checking for functions is per project, as in self-hosted Supabase, not per function.
 
 ## Open questions
 

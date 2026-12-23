@@ -65,6 +65,26 @@ def call(panel, method, path, token, body=None, timeout=180):
         return 0, f'{type(e).__name__}: {e}'
 
 
+def mcp(panel, token, project, tool, arguments):
+    """Call one tool on the panel's MCP server. Returns (ok, result)."""
+    req = urllib.request.Request(
+        f'{panel}/api/mcp?project_ref={project}', method='POST',
+        data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                         'params': {'name': tool, 'arguments': arguments}}).encode(),
+        headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json',
+                 'Accept': 'application/json, text/event-stream'})
+    try:
+        with urllib.request.urlopen(req, timeout=180, context=ssl._create_unverified_context()) as r:
+            raw = r.read().decode()
+        # The answer is JSON, or one server-sent event holding it.
+        if not raw.lstrip().startswith('{'):
+            raw = next(line[6:] for line in raw.splitlines() if line.startswith('data: {'))
+        result = json.loads(raw)['result']
+        return not result.get('isError'), json.loads(result['content'][0]['text'])
+    except Exception as e:
+        return False, f'{type(e).__name__}: {e}'
+
+
 def public_call(method, url, body=None, headers=None, timeout=60, follow=True):
     data = json.dumps(body).encode() if body is not None else None
     hdrs = dict(headers or {})
@@ -149,7 +169,7 @@ def main() -> int:
                             {'name': project_name, 'organizationId': org_id,
                              # Storage is enabled so the object round-trip below tests the file
                              # backend for real (#163); a slim project has no storage service.
-                             'enabledServices': ['storage']})
+                             'enabledServices': ['storage', 'functions']})
         ok = status == 201 and isinstance(body, dict) and body.get('project', {}).get('id')
         record('creates a project inside that organization', bool(ok), f'HTTP {status}')
         if not ok:
@@ -261,6 +281,34 @@ def main() -> int:
 
         count = count_rows('after write')
         record('the write is visible in the database', count == 2, f'rows={count}')
+
+        # 6b. edge functions through MCP (spec 014): deploy, replace, restore, delete, on the wire
+        def deploy_fn(text):
+            source = f'Deno.serve(() => new Response(JSON.stringify("{text}")))'
+            return mcp(args.panel, token, project_slug, 'deploy_edge_function',
+                       {'name': 'e2e-fn', 'files': [{'name': 'index.ts', 'content': source}]})
+
+        def fn_answers(want_status, want=None):
+            for _ in range(15):
+                status, body = public_call('POST', f'{api_url}/functions/v1/e2e-fn', {},
+                                           headers={'apikey': anon, 'Authorization': f'Bearer {anon}'})
+                if status == want_status and (want is None or body == want):
+                    return True, f'HTTP {status}'
+                time.sleep(2)
+            return False, f'HTTP {status} {str(body)[:80]}'
+
+        ok, out = deploy_fn('one')
+        record('MCP deploys an edge function', ok, '' if ok else str(out)[:200])
+        record('the function answers on the project host', *fn_answers(200, 'one'))
+        deploy_fn('two')
+        record('a redeploy serves the new code', *fn_answers(200, 'two'))
+        ok, out = mcp(args.panel, token, project_slug, 'restore_edge_function_version',
+                      {'function_slug': 'e2e-fn', 'version': 1})
+        record('MCP restores version 1 as version 3', ok and out.get('version') == 3, str(out)[:200])
+        record('the restored code serves', *fn_answers(200, 'one'))
+        ok, out = mcp(args.panel, token, project_slug, 'delete_edge_function', {'function_slug': 'e2e-fn'})
+        record('MCP deletes the function', ok, '' if ok else str(out)[:200])
+        record('the deleted function stops answering', *fn_answers(404))
 
         # 7. Auth: a real end user, created by the platform and signing in on its own
         email = f'e2e-user-{stamp}@example.com'

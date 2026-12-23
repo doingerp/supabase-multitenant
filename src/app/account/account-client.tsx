@@ -22,6 +22,8 @@ interface TokenRow {
   name: string
   prefix: string
   scope: string
+  /** Null: the token reaches every project. */
+  project: { slug: string; name: string } | null
   createdAt: string
   lastUsedAt: string | null
   expiresAt: string | null
@@ -333,6 +335,8 @@ function TokensSection({ enabled }: { enabled: boolean }) {
   const [name, setName] = useState('')
   const [scope, setScope] = useState('admin')
   const [expiresInDays, setExpiresInDays] = useState('')
+  const [project, setProject] = useState('')
+  const [projects, setProjects] = useState<{ slug: string; name: string }[]>([])
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
   const [newToken, setNewToken] = useState<{ token: string; name: string } | null>(null)
@@ -364,6 +368,14 @@ function TokensSection({ enabled }: { enabled: boolean }) {
     }
   }, [enabled])
 
+  useEffect(() => {
+    if (!enabled) return
+    fetch('/api/platform/projects')
+      .then((r) => (r.ok ? r.json() : { projects: [] }))
+      .then((body) => setProjects(body.projects ?? []))
+      .catch(() => undefined)
+  }, [enabled])
+
   async function create() {
     const trimmed = name.trim()
     if (!trimmed || creating) return
@@ -378,6 +390,7 @@ function TokensSection({ enabled }: { enabled: boolean }) {
         body: JSON.stringify({
           name: trimmed,
           scope,
+          ...(project ? { project } : {}),
           ...(expiresInDays ? { expiresInDays: Number(expiresInDays) } : {}),
         }),
       })
@@ -391,6 +404,7 @@ function TokensSection({ enabled }: { enabled: boolean }) {
           name: body.name,
           prefix: body.prefix,
           scope: body.scope,
+          project: body.project ?? null,
           createdAt: body.createdAt,
           lastUsedAt: null,
           expiresAt: body.expiresAt ?? null,
@@ -449,7 +463,7 @@ function TokensSection({ enabled }: { enabled: boolean }) {
       </p>
 
       <div className="mt-4 rounded-lg border border-border bg-surface p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+        <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
           <div className="min-w-0 flex-1 space-y-1">
             <label htmlFor="token-name" className="block text-sm text-foreground">
               Name
@@ -480,6 +494,25 @@ function TokensSection({ enabled }: { enabled: boolean }) {
             </select>
           </div>
           <div className="space-y-1">
+            <label htmlFor="token-project" className="block text-sm text-foreground">
+              Projects
+            </label>
+            <select
+              id="token-project"
+              value={project}
+              onChange={(event) => setProject(event.target.value)}
+              disabled={creating}
+              className={inputClass}
+            >
+              <option value="">All projects</option>
+              {projects.map((p) => (
+                <option key={p.slug} value={p.slug}>
+                  Only {p.name} (MCP)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
             <label htmlFor="token-expiry" className="block text-sm text-foreground">
               Expires
             </label>
@@ -500,7 +533,7 @@ function TokensSection({ enabled }: { enabled: boolean }) {
             type="button"
             onClick={create}
             disabled={creating || !name.trim()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-foreground disabled:opacity-50"
+            className="inline-flex justify-self-start items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-foreground disabled:opacity-50"
           >
             {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
             Create token
@@ -534,6 +567,10 @@ function TokensSection({ enabled }: { enabled: boolean }) {
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
+            <p className="mt-3 text-xs text-muted-foreground">To connect Claude Code over MCP, run:</p>
+            <code className="mt-1 block overflow-x-auto whitespace-pre rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground">
+              {`claude mcp add --transport http supabase-panel ${window.location.origin}/api/mcp --header "Authorization: Bearer ${newToken.token}"`}
+            </code>
             <button
               type="button"
               onClick={() => setNewToken(null)}
@@ -620,6 +657,9 @@ function TokenRowView({
           <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
             {token.scope}
           </span>
+          {token.project ? (
+            <span className="text-xs text-muted-foreground">only {token.project.name}, over MCP</span>
+          ) : null}
         </p>
         <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{token.prefix}</p>
         <p className="mt-1 text-xs text-muted-foreground">

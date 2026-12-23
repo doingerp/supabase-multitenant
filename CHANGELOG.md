@@ -11,6 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Edge function versions** (spec 014 US1). Every deploy from the panel is kept as a numbered
   version, with compare and one-click restore, including for deleted functions. The newest 50 per
   function are kept. Adds the table `project_function_versions`.
+- **MCP server** at `/api/mcp` (spec 014 US2). An AI agent with an API token can deploy, restore and
+  delete edge functions, run SQL and migrations, and read logs, using Supabase's own MCP tools. API
+  tokens can be limited to one project. See `docs/agent-access.md`.
 - **ADR-0003: shared infrastructure plane, per-tenant databases.** The platform is stood up
   **once** — one gateway, one pooler, one dashboard, one imgproxy — and a new project adds only a
   database plus the services that physically cannot multiplex. This supersedes the inherited

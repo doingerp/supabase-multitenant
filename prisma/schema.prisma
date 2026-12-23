@@ -111,6 +111,7 @@ model Project {
   envVars         ProjectEnvVar[]
   functionSecrets ProjectFunctionSecret[]
   functionVersions ProjectFunctionVersion[]
+  apiTokens       ApiToken[]
   backups         ProjectBackup[]
 
   @@map("projects")
@@ -377,6 +378,9 @@ model ApiToken {
   prefix      String
   scope       String    @default("admin")
   createdById String?
+  // Set: the token works only on the MCP endpoint and only for this project (spec 014 US2).
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdAt   DateTime  @default(now())
   lastUsedAt  DateTime?
   expiresAt   DateTime?

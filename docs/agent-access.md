@@ -49,6 +49,36 @@ request, so demoting an account immediately disables the tokens it minted.
 then as an id. `format: "unaligned"` returns one value per line (`psql -tA`) — use it in scripts, so
 you never have to parse a human-readable table (and never mistake its header row for the value).
 
+## MCP: let an AI agent manage projects
+
+The panel is an MCP server at `https://<panel-host>/api/mcp`. Create a token on the **Account** page,
+which shows this command ready to paste:
+
+```bash
+claude mcp add --transport http supabase-panel https://<panel-host>/api/mcp \
+  --header "Authorization: Bearer smbt_..."
+```
+
+Any client that supports streamable HTTP and a custom header works the same way. The tools come from
+Supabase's own `@supabase/mcp-server-supabase` package, so they are named as on Supabase Cloud.
+
+| Token scope | Tools |
+| --- | --- |
+| `read` | list organizations and projects, project URL and anon key, list functions |
+| `write` | also read, deploy and delete functions; list, read and restore versions |
+| `admin` | also SQL, migrations, tables, extensions and logs |
+
+- **Limit a token to one project** when you create it. It then works only on this endpoint and only
+  for that project, whatever the client asks. Use this for a coding agent.
+- `?project_ref=<slug>` and `?read_only=true` in the URL narrow a connection further. The client
+  chooses those, so they prevent mistakes; they are not a security boundary.
+- A function is one `index.ts` file.
+- JWT checking for functions is a project-wide setting (`FUNCTIONS_VERIFY_JWT`, off by default), so a
+  deployed function is public unless it checks authorization itself. The deploy result says so.
+- SQL runs as `postgres` in one transaction. `VACUUM` and `CREATE INDEX CONCURRENTLY` are refused, and
+  `postgres` cannot create new schemas in a project database.
+- SQL and changes to functions are written to the audit log with the token's name.
+
 ## Verifying the platform after a change
 
 ```bash
@@ -73,8 +103,3 @@ docker run --rm --network <slug>_default postgres:16-alpine psql "postgresql://p
 
 Every SQL statement and user creation is written to the audit log with the token, the project and
 the account behind it. An unreviewable path to arbitrary SQL is not a feature.
-
-## Known gap
-
-There is no panel page for tokens yet: mint the first one with a browser session against
-`POST /api/tokens`, then use that token for everything else. A page under Settings is the next step.
