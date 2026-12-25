@@ -96,6 +96,25 @@ Guards (a rejected guard is a `409`, not a server error):
 Pass `"targetProjectId"` omitted to restore a project **into itself** (disaster recovery);
 that needs `overwrite` once the project has data.
 
+## Import from Supabase Cloud
+
+On the **Backups** page of a new, empty project. Paste the *Session pooler* connection string (Supabase
+dashboard → Connect; port 5432). The panel only reads from Cloud, and stores neither the password nor the key.
+
+| Copied | Not copied |
+| --- | --- |
+| Tables, views, functions, triggers, policies, extensions, migration history | Edge functions (connect GitHub, or deploy them) |
+| Buckets and storage policies, realtime tables | Function secrets and Vault values (the Vault names are listed) |
+| Scheduled jobs, switched **off** | Sign-in providers, URLs and mail settings |
+| With *rows and users*: all rows, users with their passwords | Sessions: users sign in again |
+| With the service role key: the uploaded files | |
+
+`<ref>.supabase.co` inside database functions, triggers and jobs becomes the new project's address. Addresses
+stored in rows are not changed. While rows load, triggers are off, so nothing is sent to anybody. At the end
+the rows of every table are counted on both sides, and differences are listed.
+
+A failed import can be started again; it then replaces what the failed one left behind.
+
 ## Scheduling
 
 `POST /api/system/backups/run` backs up every `active` project and applies retention. It

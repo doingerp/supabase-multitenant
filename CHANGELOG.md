@@ -25,6 +25,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edge functions and Studio can reach the project's own API at `SUPABASE_URL`; the gateway refused it.
 
 ### Added
+- **Import from Supabase Cloud** on the Backups page of an empty project: structure, and if wanted the rows,
+  users with their passwords, and files. It only reads from Cloud, fires no triggers while loading, points
+  the old project's address to the new project, and brings scheduled jobs in switched off.
 - **Backups outside this server**: the panel's owner connects an S3-compatible bucket under System
   administration, and every daily backup is copied there with the project's files and edge functions. A copy
   can be loaded into any project, also from a new server.

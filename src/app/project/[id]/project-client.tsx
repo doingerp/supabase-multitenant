@@ -8,6 +8,7 @@ import { ProjectBranches } from '@/components/project-branches'
 import { ProjectGithub } from '@/components/project-github'
 import { ProjectServices, ProjectStorage } from '@/components/project-storage'
 import { ProjectLogs } from '@/components/project-logs'
+import { CloudImport } from '@/components/cloud-import'
 import { ProjectAuth } from '@/components/project-auth'
 import { ProjectSidebar } from '@/components/project-sidebar'
 import { ProjectUsage } from '@/components/project-usage'
@@ -605,6 +606,8 @@ export function ProjectClient({
           )}
         </section>
       )}
+
+      {section === 'backups' && can('backup:restore') && <CloudImport projectId={project.id} />}
 
       {section === 'reports' && can('analytics:read') && <ProjectUsage projectId={project.id} />}
       {section === 'auth' && (

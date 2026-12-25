@@ -23,11 +23,11 @@ const PLATFORM_SCHEMAS = [
 
 const quoted = (names: string[]) => names.map((n) => `'${n}'`).join(', ')
 
-async function admin(slug: string, args: string[], input = '', timeoutMs = 120_000) {
+export async function admin(slug: string, args: string[], input = '', timeoutMs = 120_000) {
   return runWithStdin('docker', ['exec', '-i', dbContainerName(slug), ...args], input, { timeoutMs })
 }
 
-async function adminSql(slug: string, sql: string): Promise<string> {
+export async function adminSql(slug: string, sql: string): Promise<string> {
   const database = await tenantDatabaseName(slug)
   const { code, stdout, stderr } = await admin(
     slug,
@@ -38,7 +38,7 @@ async function adminSql(slug: string, sql: string): Promise<string> {
   return stdout.trim()
 }
 
-async function adminJson<T>(slug: string, query: string): Promise<T[]> {
+export async function adminJson<T>(slug: string, query: string): Promise<T[]> {
   return JSON.parse(await adminSql(slug, `select coalesce(json_agg(row_to_json(q)), '[]') from (${query}) q;`)) as T[]
 }
 
@@ -83,16 +83,44 @@ select 'event trigger ' || e.evtname,
   from pg_event_trigger e join pg_proc p on p.oid = e.evtfoid join pg_namespace pn on pn.oid = p.pronamespace
  where pn.nspname in (${schemas})`
 
-export async function cloneStructure(
-  parent: string,
+/** Where a structure is read from: another project here, or a database elsewhere (`cloud-import`). */
+export interface StructureSource {
+  json<T>(query: string): Promise<T[]>
+  /** pg_dump --schema-only of these schemas, already quoted. */
+  dumpSchema(idents: string[]): Promise<string>
+  /** Changes SQL before it runs here, such as the address of the old project. */
+  rewrite?(sql: string): string
+}
+
+export async function cloneStructure(parent: string, branch: string, log: (line: string) => Promise<void>): Promise<void> {
+  await waitForPlatformTables(parent, branch)
+  const database = await tenantDatabaseName(parent)
+  await copyStructure(
+    {
+      json: (query) => adminJson(parent, query),
+      async dumpSchema(idents) {
+        const dump = await admin(parent, [
+          'pg_dump', '--schema-only', '-U', 'supabase_admin', '-d', database, ...idents.map((i) => `--schema=${i}`),
+        ])
+        if (dump.code !== 0) throw new TenantSqlError(`The parent's structure could not be read: ${dump.stderr.trim().slice(-300)}`)
+        return dump.stdout
+      },
+    },
+    branch,
+    log
+  )
+}
+
+/** Copy the structure into `branch`, whose own `public` schema is replaced. Returns the schemas copied. */
+export async function copyStructure(
+  source: StructureSource,
   branch: string,
   log: (line: string) => Promise<void>
-): Promise<void> {
-  await waitForPlatformTables(parent, branch)
+): Promise<string[]> {
+  const rewrite = source.rewrite ?? ((sql: string) => sql)
 
   const schemas = (
-    await adminJson<{ name: string }>(
-      parent,
+    await source.json<{ name: string }>(
       `select n.nspname as name from pg_namespace n
         where n.nspname !~ '^pg_' and n.nspname not in (${quoted(PLATFORM_SCHEMAS)})
           and not exists (select 1 from pg_depend d
@@ -119,8 +147,7 @@ grant usage on schema public to public;`
     }
   }
 
-  const roles = await adminJson<{ sql: string }>(
-    parent,
+  const roles = await source.json<{ sql: string }>(
     `select format('create role %I nologin', rolname) as sql, rolname from pg_roles where rolname !~ '^pg_'`
   )
   const existing = new Set(
@@ -130,8 +157,7 @@ grant usage on schema public to public;`
   )
   for (const { sql } of roles) if (!existing.has(sql)) await attempt(sql, sql)
 
-  const extensions = await adminJson<{ name: string; schema: string; ident: string; schema_ident: string }>(
-    parent,
+  const extensions = await source.json<{ name: string; schema: string; ident: string; schema_ident: string }>(
     `select extname as name, nspname as schema, quote_ident(extname) as ident, quote_ident(nspname) as schema_ident
        from pg_extension e join pg_namespace n on n.oid = e.extnamespace where extname <> 'plpgsql'`
   )
@@ -143,27 +169,23 @@ grant usage on schema public to public;`
     )
   }
 
-  const database = await tenantDatabaseName(parent)
-  const idents = await adminJson<{ i: string }>(
-    parent,
+  const idents = await source.json<{ i: string }>(
     `select quote_ident(nspname) as i from pg_namespace where nspname in (${schemaList})`
   )
-  const dump = await admin(parent, [
-    'pg_dump', '--schema-only', '-U', 'supabase_admin', '-d', database, ...idents.map(({ i }) => `--schema=${i}`),
-  ])
-  if (dump.code !== 0) throw new TenantSqlError(`The parent's structure could not be read: ${dump.stderr.trim().slice(-300)}`)
+  const dump = rewrite(await source.dumpSchema(idents.map(({ i }) => i)))
   const target = await tenantDatabaseName(branch)
   const restored = await admin(
     branch,
     ['psql', '-X', '-q', '-1', '-U', 'supabase_admin', '-d', target, '-v', 'ON_ERROR_STOP=1', '-f', '-'],
-    dump.stdout.replace(/^CREATE SCHEMA (?!IF NOT)(.+;)$/gm, 'CREATE SCHEMA IF NOT EXISTS $1')
+    dump.replace(/^CREATE SCHEMA (?!IF NOT)(.+;)$/gm, 'CREATE SCHEMA IF NOT EXISTS $1')
   )
   if (restored.code !== 0) throw new TenantSqlError(`The structure could not be copied: ${cleanSqlError(restored.stderr)}`)
 
-  for (const { label, sql } of await adminJson<{ label: string; sql: string }>(parent, ATTACHED(schemaList))) {
-    await attempt(label, sql)
+  for (const { label, sql } of await source.json<{ label: string; sql: string }>(ATTACHED(schemaList))) {
+    await attempt(label, rewrite(sql))
   }
-  await copyHistory(parent, branch)
+  await copyHistory(source, branch)
+  return schemas
 }
 
 export interface HistoryRow {
@@ -188,8 +210,21 @@ export async function readMigrationHistory(slug: string): Promise<HistoryRow[]> 
   )
 }
 
-async function copyHistory(parent: string, branch: string): Promise<void> {
-  const rows = await readMigrationHistory(parent)
+async function copyHistory(source: StructureSource, branch: string): Promise<void> {
+  const columns = (
+    await source.json<{ c: string }>(
+      `select column_name as c from information_schema.columns
+        where table_schema = 'supabase_migrations' and table_name = 'schema_migrations'`
+    )
+  ).map(({ c }) => c)
+  // An older table may lack these two.
+  const column = (name: string, type: string) => (columns.includes(name) ? name : `null::${type} as ${name}`)
+  const rows = columns.length
+    ? await source.json<HistoryRow>(
+        `select version, ${column('name', 'text')}, ${column('statements', 'text[]')}
+           from supabase_migrations.schema_migrations order by version`
+      )
+    : []
   await ensureHistoryTable(branch)
   if (!rows.length) return
   await runTenantSql(
