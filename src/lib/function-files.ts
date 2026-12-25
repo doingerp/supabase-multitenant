@@ -21,7 +21,7 @@ export const ENTRY = 'index.ts'
 const PRIVATE = '_src'
 
 export const MAX_FILE_BYTES = 512 * 1024
-export const MAX_TOTAL_BYTES = 2 * 1024 * 1024
+export const MAX_TOTAL_BYTES = 5 * 1024 * 1024
 export const MAX_FILES = 200
 
 const SEGMENT = /^[A-Za-z0-9_@+()[\]-][A-Za-z0-9_.@+()[\] -]*$/
@@ -117,6 +117,42 @@ function resolveIn(folder: string, address: string): string | null {
     } else out.push(part)
   }
   return out.join('/')
+}
+
+/**
+ * The shared files a function reaches from its own files, named `../_shared/x.ts` like the input.
+ *
+ * Every quoted relative path counts, not only import statements, so `new URL('./x', import.meta.url)`
+ * and import map entries are followed too. A path that is a folder, or is built from a variable,
+ * brings in that whole folder: too many files is harmless, a missing one breaks the function.
+ */
+export function reachableShared<T extends { name: string; content: string }>(own: T[], shared: T[]): T[] {
+  // Seen from the folder that holds all functions; `.` stands for the function's own folder.
+  const at = (name: string) => (name.startsWith('../') ? name.slice(3) : `./${name}`)
+  const byPath = new Map(shared.map((f) => [at(f.name), f]))
+  const used = new Set<T>()
+  const queue = [...own]
+  for (let file = queue.pop(); file; file = queue.pop()) {
+    const folder = file.name.startsWith('../') ? at(file.name).split('/').slice(0, -1) : ['.', ...file.name.split('/').slice(0, -1)]
+    for (const [, quoted] of file.content.matchAll(/["'`](\.\.?\/[^"'`\n]*)/g)) {
+      const variable = quoted.indexOf('${')
+      const text = variable < 0 ? quoted : quoted.slice(0, quoted.lastIndexOf('/', variable) + 1)
+      const parts = [...folder]
+      for (const part of text.replace(/[?#].*$/, '').split('/')) {
+        if (part === '..') parts.pop()
+        else if (part !== '.' && part !== '') parts.push(part)
+      }
+      const target = parts.join('/')
+      const exact = byPath.get(target)
+      const found = exact ? [exact] : shared.filter((f) => target === '' || at(f.name).startsWith(`${target}/`))
+      for (const f of found) {
+        if (used.has(f)) continue
+        used.add(f)
+        queue.push(f)
+      }
+    }
+  }
+  return shared.filter((f) => used.has(f))
 }
 
 /**

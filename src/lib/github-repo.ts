@@ -7,7 +7,7 @@ import path from 'node:path'
 
 import { EdgeFunctionError } from './edge-function-error'
 import { FUNCTION_NAME } from './edge-functions'
-import { importScope, normalizeFiles, type FunctionFiles } from './function-files'
+import { importScope, normalizeFiles, type FunctionFiles, reachableShared } from './function-files'
 import { writeSecretFile } from './secret-file'
 
 /** Reading a project's GitHub repository (spec 014 US3). Nothing here changes a project. */
@@ -298,8 +298,7 @@ export async function readSupabaseFolder(dir: string): Promise<RepositoryContent
       throw new GithubError(`functions/${name}: use lowercase letters, digits, "-" and "_"; "main" is reserved`)
     }
     try {
-      const usesShared = own.some((f) => /\.\.\/_/.test(f.content))
-      const files = normalizeFiles(usesShared ? [...own, ...shared] : own)
+      const files = normalizeFiles([...own, ...reachableShared(own, shared)])
       importScope(name, files)
       content.functions.push({ name, files })
     } catch (error) {

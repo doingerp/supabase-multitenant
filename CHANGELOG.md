@@ -11,6 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Verify JWT per function**, as on Supabase Cloud: a switch on the Edge Functions page, `verify_jwt` in
   `config.toml` for GitHub deploys, and over MCP. New functions are checked; functions that were already
   deployed keep following the project's setting until it is changed.
+- GitHub deploys give each function only the shared files it reaches through its imports, not all of
+  them, and a function can be 5 MiB instead of 2.
 - **Edge function versions** (spec 014 US1). Every deploy from the panel is kept as a numbered
   version, with compare and one-click restore, including for deleted functions. The newest 50 per
   function are kept. Adds the table `project_function_versions`.
