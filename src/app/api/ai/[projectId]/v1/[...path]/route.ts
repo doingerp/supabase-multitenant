@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { findProvider, needsModelRewrite } from '@/lib/ai-providers'
+import { repairEventStream, repairJson } from '@/lib/ai-relay-repair'
 import { readAiSettings } from '@/lib/ai-settings'
 
 export const dynamic = 'force-dynamic'
@@ -13,8 +14,8 @@ export const dynamic = 'force-dynamic'
  * and the call is forwarded to the real provider with the real key.
  *
  * Deliberately a relay rather than a translator: DeepSeek and the other presets serve the same
- * Responses API Studio speaks, streaming included, so nothing is converted. The full extent of the
- * work here is one JSON field — which is what makes this a route instead of a service.
+ * Responses API Studio speaks, streaming included, so nothing is converted. Two JSON fields are
+ * touched: the model id, and a display setting that smaller models forget (`ai-relay-repair`).
  *
  * The provider key never reaches the Studio container, and a request without the project's token is
  * refused, so this cannot be used as a relay by anyone who discovers the URL.
@@ -105,13 +106,21 @@ export async function POST(
       signal: request.signal,
     })
 
-    // Streamed through unchanged, including SSE. The status and content type are what Studio reads;
-    // the body may be a stream, so it is passed as a stream rather than parsed.
+    // The status and content type are what Studio reads. Events are passed on one by one, unchanged
+    // except for the tool input that `ai-relay-repair` completes.
     const headers = new Headers()
     const contentType = upstream.headers.get('content-type')
     if (contentType) headers.set('Content-Type', contentType)
     headers.set('Cache-Control', 'no-store')
 
+    if (target === 'responses' && upstream.ok && upstream.body) {
+      if (contentType?.includes('text/event-stream')) {
+        return new NextResponse(upstream.body.pipeThrough(repairEventStream()), { status: upstream.status, headers })
+      }
+      if (contentType?.includes('application/json')) {
+        return new NextResponse(repairJson(await upstream.text()), { status: upstream.status, headers })
+      }
+    }
     return new NextResponse(upstream.body, { status: upstream.status, headers })
   } catch (error) {
     return NextResponse.json(

@@ -13,6 +13,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   project's answers, which also lets streamed answers arrive as they are written.
 
 ### Fixed
+- The AI Assistant no longer fails with `AI_InvalidToolInputError` when a smaller model leaves out how to show
+  a SQL result.
 - Saving the Configure page no longer empties the key of the AI Assistant. A project that lost it gets it
   back on its next deploy.
 - Scheduled jobs (`pg_cron`) and web calls from SQL (`pg_net`) work in the project's database. Existing
