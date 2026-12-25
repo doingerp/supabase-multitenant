@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { apiTokenErrorResponse, requirePlatformAccess } from '@/lib/api-tokens'
-import { parseAuthWrite, readAuthSettings, saveAuthSetting } from '@/lib/auth-provider-settings'
+import { AUTH_WRITE_USAGE, auditDetails, parseAuthWrite, readAuthSettings, saveAuthSetting } from '@/lib/auth-provider-settings'
 import { prisma } from '@/lib/db'
 
 /**
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
     const input = parseAuthWrite(await request.json().catch(() => null))
     if (!input) {
       return NextResponse.json(
-        { error: 'Send {"provider": "...", "enabled": true|false} or {"method": "...", "enabled": true|false}' },
+        { error: AUTH_WRITE_USAGE },
         { status: 400 }
       )
     }
@@ -48,13 +48,13 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
           targetType: 'project',
           targetId: project.id,
           actorId: actor.userId,
-          metadata: { slug: project.slug, ...('method' in input ? { method: input.method } : { provider: input.provider }), enabled: input.enabled, via: actor.kind },
+          metadata: { slug: project.slug, ...auditDetails(input), via: actor.kind },
         },
       })
       .catch(() => undefined)
 
-    const { providers, methods, mailReady, recreated } = result
-    return NextResponse.json({ providers, methods, mailReady, recreated })
+    const { providers, methods, mailReady, urls, recreated } = result
+    return NextResponse.json({ providers, methods, mailReady, urls, recreated })
   } catch (error) {
     return apiTokenErrorResponse(error)
   }

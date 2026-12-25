@@ -22,6 +22,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edge functions and Studio can reach the project's own API at `SUPABASE_URL`; the gateway refused it.
 
 ### Added
+- **URL Configuration** on the Authentication page, as on Supabase Cloud: the Site URL, and the Redirect URLs
+  users may be sent to after signing in, with `*` and `**` patterns. A malformed or fully open pattern is
+  refused, because the sign-in service would stop on it or send sessions to any website.
 - **Verify JWT per function**, as on Supabase Cloud: a switch on the Edge Functions page, `verify_jwt` in
   `config.toml` for GitHub deploys, and over MCP. New functions are checked; functions that were already
   deployed keep following the project's setting until it is changed.

@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, Copy, ExternalLink } from 'lucide-react'
 
+import { AuthUrlSettings } from '@/components/auth-url-settings'
+
 interface Provider {
   id: string
   label: string
@@ -19,6 +21,7 @@ interface Settings {
   providers: Provider[]
   methods: { id: string; label: string; enabled: boolean }[]
   mailReady: boolean
+  urls: { siteUrl: string; redirectUrls: string[]; siteIsStudio: boolean }
 }
 
 const FIELD = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-brand'
@@ -105,7 +108,7 @@ export function ProjectAuth({
     setSaved('')
   }
 
-  async function save(id: string, label: string, body: Record<string, unknown> & { enabled: boolean }) {
+  async function save(id: string, label: string, body: Record<string, unknown>) {
     setBusy(id)
     setSavedId(id)
     setError('')
@@ -120,8 +123,8 @@ export function ProjectAuth({
       if (!response.ok) return setError(data.error ?? 'Could not save')
       setSettings(data)
       setForm((f) => ({ ...f, secret: '' }))
-      setSaved(`${label} is ${body.enabled ? 'on' : 'off'}. The sign-in service restarted with the new settings.`)
-      if (!body.enabled) setOpenId(null)
+      setSaved(`${label} ${'siteUrl' in body ? 'saved' : body.enabled ? 'is on' : 'is off'}. The sign-in service restarted with the new settings.`)
+      if (body.enabled === false) setOpenId(null)
     } catch {
       setError('Could not save')
     } finally {
@@ -184,6 +187,17 @@ export function ProjectAuth({
               <div className="border-t border-border px-5 py-3">{message}</div>
             )}
           </section>
+
+          <AuthUrlSettings
+            key={JSON.stringify(settings.urls)}
+            urls={settings.urls}
+            canEdit={canEdit}
+            busy={busy !== null}
+            saving={busy === 'urls'}
+            onSave={(urls) => void save('urls', 'URL configuration', { ...urls })}
+          >
+            {savedId === 'urls' && (error || saved) && message}
+          </AuthUrlSettings>
 
           <section className="rounded-xl border border-border bg-card">
             <div className="border-b border-border px-5 py-3">

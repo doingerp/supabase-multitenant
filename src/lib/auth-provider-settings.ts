@@ -13,6 +13,7 @@ import {
   providerViews,
   validateProviderInput,
 } from '@/lib/auth-providers'
+import { type AuthUrls, authUrlEntries, authUrls } from '@/lib/auth-urls'
 import { prisma } from '@/lib/db'
 import { mergeEnvFile } from '@/lib/env-file'
 import { getProjectsBasePath } from '@/lib/paths'
@@ -40,13 +41,17 @@ export interface AuthSettings {
   methods: MethodView[]
   /** False while the project still has the placeholder mail server, which delivers nothing. */
   mailReady: boolean
+  /** `siteIsStudio`: still the address a new project gets, which is not the user's own app. */
+  urls: AuthUrls & { siteIsStudio: boolean }
 }
 
 function settingsFrom(env: Record<string, string>): AuthSettings {
+  const urls = authUrls(env)
   return {
     providers: providerViews(env, env.API_EXTERNAL_URL ?? ''),
     methods: methodViews(env),
     mailReady: Boolean(env.SMTP_HOST) && env.SMTP_HOST !== FAKE_MAILER_HOST,
+    urls: { ...urls, siteIsStudio: Boolean(env.GW_STUDIO_HOST) && urls.siteUrl === `https://${env.GW_STUDIO_HOST}` },
   }
 }
 
@@ -55,11 +60,25 @@ export async function readAuthSettings(projectId: string): Promise<AuthSettings 
   return found && settingsFrom(found.env)
 }
 
-export type AuthWrite = { method: string; enabled: boolean } | ProviderInput
+export type AuthWrite = { method: string; enabled: boolean } | ProviderInput | AuthUrls
+
+/** What the audit log keeps: which setting, never a credential. */
+export function auditDetails(input: AuthWrite): Record<string, string | boolean | string[]> {
+  if ('siteUrl' in input) return { siteUrl: input.siteUrl, redirectUrls: input.redirectUrls }
+  return { ...('method' in input ? { method: input.method } : { provider: input.provider }), enabled: input.enabled }
+}
+
+export const AUTH_WRITE_USAGE =
+  'Send {"provider": "...", "enabled": true|false}, {"method": "...", "enabled": true|false} or {"siteUrl": "...", "redirectUrls": ["..."]}'
 
 /** The body both routes accept, or null when it is not usable. */
 export function parseAuthWrite(body: unknown): AuthWrite | null {
   const b = body as Record<string, unknown> | null
+  if (b && typeof b.siteUrl === 'string') {
+    // Both are required: a request without the list must not empty it.
+    if (!Array.isArray(b.redirectUrls) || !b.redirectUrls.every((u) => typeof u === 'string')) return null
+    return { siteUrl: b.siteUrl, redirectUrls: b.redirectUrls }
+  }
   if (!b || typeof b.enabled !== 'boolean') return null
   if (typeof b.method === 'string') return { method: b.method, enabled: b.enabled }
   if (typeof b.provider !== 'string') return null
@@ -86,7 +105,11 @@ export async function saveAuthSetting(projectId: string, input: AuthWrite): Prom
   }
 
   let entries: Record<string, string | null>
-  if ('method' in input) {
+  if ('siteUrl' in input) {
+    const result = authUrlEntries(input)
+    if ('error' in result) return { ok: false, error: result.error, status: 400 }
+    entries = result.entries
+  } else if ('method' in input) {
     const entry = methodEnvEntry(input.method, input.enabled)
     if (!entry) return { ok: false, error: `Unknown sign-in method "${input.method}"`, status: 400 }
     if (input.method === 'phone' && input.enabled) {

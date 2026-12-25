@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { recordAudit, requireProjectPermission } from '@/lib/access'
-import { parseAuthWrite, readAuthSettings, saveAuthSetting } from '@/lib/auth-provider-settings'
+import { AUTH_WRITE_USAGE, auditDetails, parseAuthWrite, readAuthSettings, saveAuthSetting } from '@/lib/auth-provider-settings'
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const input = parseAuthWrite(await request.json().catch(() => null))
     if (!input) {
       return NextResponse.json(
-        { error: 'Send {"provider": "...", "enabled": true|false} or {"method": "...", "enabled": true|false}' },
+        { error: AUTH_WRITE_USAGE },
         { status: 400 }
       )
     }
@@ -54,11 +54,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       actorEmail: auth.session.user.email,
       targetType: 'project',
       targetId: id,
-      metadata: { ...('method' in input ? { method: input.method } : { provider: input.provider }), enabled: input.enabled, recreated: result.recreated },
+      metadata: { ...auditDetails(input), recreated: result.recreated },
     })
 
-    const { providers, methods, mailReady, recreated } = result
-    return NextResponse.json({ providers, methods, mailReady, recreated })
+    const { providers, methods, mailReady, urls, recreated } = result
+    return NextResponse.json({ providers, methods, mailReady, urls, recreated })
   } catch (error) {
     console.error('Save auth provider error:', error)
     return NextResponse.json(
