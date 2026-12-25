@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { AskDialog } from '@/components/ask-dialog'
+import { PRODUCT_NAME } from '@/lib/brand'
 import "./globals.css";
 
 const interTight = Inter_Tight({
@@ -16,14 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Supabase Multitenant — Postgres for every team and every project",
+  title: `${PRODUCT_NAME} — Postgres for every team and every project`,
   description:
     "Self-hosted platform: organizations, projects and a dedicated Supabase stack (Postgres, Auth, Storage, Realtime) per project.",
-  icons: {
-    icon: '/supabase-multitenant-logo-transparent.png',
-    shortcut: '/supabase-multitenant-logo-transparent.png',
-    apple: '/supabase-multitenant-logo-transparent.png',
-  },
 };
 
 export default function RootLayout({

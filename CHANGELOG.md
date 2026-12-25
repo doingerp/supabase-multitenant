@@ -27,6 +27,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   projects get this on their next deploy, which restarts the database.
 - Edge functions and Studio can reach the project's own API at `SUPABASE_URL`; the gateway refused it.
 
+### Changed
+- The panel's name, logo and tab icon are MYAIWORKSUITE. The name is set in `src/lib/brand.ts`. Containers, folders
+  and the database keep their technical names.
+- The home page no longer promises limits and features the panel does not have.
+
 ### Added
 - A connected GitHub repository can deploy **only edge functions**, and leave the database alone.
 - Questions such as "Delete this project?" appear in the panel's own dialog instead of the browser's popup.

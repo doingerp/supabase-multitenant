@@ -22,7 +22,7 @@ import {
 describe('product identity constants', () => {
   it('uses the canonical supabase-multitenant slug', () => {
     expect(PRODUCT_SLUG).toBe('supabase-multitenant')
-    expect(PRODUCT_NAME).toBe('Supabase Multitenant')
+    expect(PRODUCT_NAME).toBe('MYAIWORKSUITE')
   })
 
   it('names containers/network consistently with the slug', () => {

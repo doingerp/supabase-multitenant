@@ -55,6 +55,17 @@ describe('rebrand completeness', () => {
   })
 })
 
+describe('the name people see', () => {
+  it('comes from brand.ts on every page and in every mail, with no old logo', () => {
+    const shown = ['src/app', 'src/components', 'src/lib/panel-mail.ts'].flatMap((p) => {
+      const full = path.join(ROOT, p)
+      return fs.statSync(full).isDirectory() ? walk(full) : [full]
+    })
+    const old = /Supabase Multitenant|supabase-multitenant(-logo|\.github)|>supabase-multitenant</
+    expect(shown.filter((file) => !file.endsWith('.css') && old.test(fs.readFileSync(file, 'utf8')))).toEqual([])
+  })
+})
+
 describe('install script identifier consistency', () => {
   const installScript = fs.readFileSync(path.join(ROOT, 'install.sh'), 'utf8')
 

@@ -4,11 +4,12 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
-import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { BrandLogo } from '@/components/brand'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 export default function RegisterPage() {
   const [name, setName] = useState('')
@@ -128,13 +129,7 @@ export default function RegisterPage() {
         <Card className="w-full max-w-md">
           <CardHeader className="space-y-1">
             <div className="flex justify-center mb-4">
-              <Image
-                src="/supabase-multitenant-logo-transparent.png"
-                alt="Supabase Multitenant"
-                width={200}
-                height={200}
-                className="object-contain"
-              />
+              <BrandLogo />
             </div>
             <CardTitle className="text-2xl text-center">Registration Closed</CardTitle>
             <CardDescription className="text-center">
@@ -146,7 +141,7 @@ export default function RegisterPage() {
               <div className="text-center text-sm text-muted-foreground">
                 <p className="mb-4">
                   New user registration is not available at this time.
-                  Supabase Multitenant requires an administrator to create new accounts.
+                  {PRODUCT_NAME} requires an administrator to create new accounts.
                 </p>
               </div>
               <Link href="/auth/login" className="block">
@@ -166,17 +161,11 @@ export default function RegisterPage() {
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1">
           <div className="flex justify-center mb-4">
-            <Image
-              src="/supabase-multitenant-logo-transparent.png"
-              alt="Supabase Multitenant"
-              width={200}
-              height={200}
-              className="object-contain"
-            />
+            <BrandLogo />
           </div>
           <CardTitle className="text-2xl text-center">Create Admin Account</CardTitle>
           <CardDescription className="text-center">
-            {statusMessage || 'Set up your Supabase Multitenant administrator account'}
+            {statusMessage || `Set up your ${PRODUCT_NAME} administrator account`}
           </CardDescription>
         </CardHeader>
         <CardContent>

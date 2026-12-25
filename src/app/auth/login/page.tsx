@@ -8,6 +8,7 @@ import { BookOpen, Chrome, Eye, EyeOff, Github } from 'lucide-react'
 import { BrandLogo } from '@/components/brand'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { DEFAULT_LANDING, requestedPath } from '@/lib/landing'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 /**
  * Why an OAuth sign-in was refused, in words the person can act on.
@@ -242,7 +243,7 @@ export default function LoginPage() {
         </div>
 
         <p className="mx-auto max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
-          Self-hosted Supabase Multitenant — each project runs its own isolated stack.
+          {PRODUCT_NAME} — each project runs its own isolated stack.
         </p>
       </div>
 
@@ -264,7 +265,7 @@ export default function LoginPage() {
           </p>
           <footer className="mt-6 flex items-center gap-3">
             <span className="h-9 w-9 rounded-full bg-gradient-to-br from-brand to-brand-strong" />
-            <span className="text-sm text-muted-foreground">Supabase Multitenant</span>
+            <span className="text-sm text-muted-foreground">{PRODUCT_NAME}</span>
           </footer>
         </blockquote>
       </div>

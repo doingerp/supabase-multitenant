@@ -3,11 +3,12 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { BrandLogo } from '@/components/brand'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 export default function SettingsPage() {
     const [domain, setDomain] = useState('')
@@ -114,13 +115,7 @@ export default function SettingsPage() {
             <header className="border-b">
                 <div className="container mx-auto px-4 py-4 flex justify-between items-center">
                     <div className="flex items-center gap-3">
-                        <Image
-                            src="/supabase-multitenant-logo-transparent.png"
-                            alt="Supabase Multitenant"
-                            width={150}
-                            height={150}
-                            className="object-contain"
-                        />
+                        <BrandLogo />
                     </div>
                     <Link href="/dashboard">
                         <Button variant="outline">Back to Dashboard</Button>
@@ -133,7 +128,7 @@ export default function SettingsPage() {
                     <div className="mb-8">
                         <h2 className="text-3xl font-bold mb-2">Panel Settings</h2>
                         <p className="text-muted-foreground">
-                            Configure your Supabase Multitenant dashboard settings
+                            Configure your {PRODUCT_NAME} dashboard settings
                         </p>
                     </div>
 
@@ -155,7 +150,7 @@ export default function SettingsPage() {
                             <CardHeader>
                                 <CardTitle>🌐 Panel Domain</CardTitle>
                                 <CardDescription>
-                                    Configure a custom domain for accessing this Supabase Multitenant dashboard.
+                                    Configure a custom domain for accessing this {PRODUCT_NAME} dashboard.
                                     The SSL certificate comes from the web server in front of the panel, such as Nginx.
                                 </CardDescription>
                             </CardHeader>
@@ -191,7 +186,7 @@ export default function SettingsPage() {
                                             )}
                                         </div>
                                         <p className="text-xs text-muted-foreground">
-                                            Enter the domain you want to use for this Supabase Multitenant dashboard (without https://)
+                                            Enter the domain you want to use for this {PRODUCT_NAME} dashboard (without https://)
                                         </p>
                                     </div>
 
@@ -238,7 +233,7 @@ export default function SettingsPage() {
                             <CardHeader>
                                 <CardTitle>📌 Access Information</CardTitle>
                                 <CardDescription>
-                                    Current ways to access your Supabase Multitenant dashboard
+                                    Current ways to access your {PRODUCT_NAME} dashboard
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>

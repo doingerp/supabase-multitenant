@@ -3,9 +3,10 @@ import { ArrowRight, Boxes, Building2, Check, Database, HardDrive, Lock, Radio, 
 import { SiteHeader } from '@/components/site-header'
 import { getSessionUser } from '@/lib/auth'
 import { BrandMark } from '@/components/brand'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 export const metadata = {
-  title: 'Supabase Multitenant — Postgres for every team and every project',
+  title: `${PRODUCT_NAME} — Postgres for every team and every project`,
   description:
     'Spin up organizations, invite your team and give each project a dedicated Postgres database with auth, storage, realtime and edge functions.',
 }
@@ -15,18 +16,18 @@ const features = [
     icon: Database,
     title: 'Postgres database',
     body: 'Every project gets a dedicated Postgres instance with extensions, backups and branching.',
-    points: ['100% portable', 'Row Level Security', 'Point-in-time recovery'],
+    points: ['100% portable', 'Row Level Security', 'Daily backups'],
     wide: true,
   },
   {
     icon: Lock,
     title: 'Authentication',
-    body: 'Email, OAuth and SSO logins wired to your tables through row level policies.',
+    body: 'Email and OAuth logins wired to your tables through row level policies.',
   },
   {
     icon: Zap,
     title: 'Edge functions',
-    body: 'Deploy TypeScript functions close to your users without managing servers.',
+    body: 'Deploy TypeScript functions from the panel or from GitHub.',
   },
   {
     icon: HardDrive,
@@ -159,10 +160,10 @@ create policy "members read own org projects"
           <div className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 py-16 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-2xl font-semibold text-foreground">
-                Start with a free organization
+                Start with an organization
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Two projects, 500 MB database and unlimited API requests. No card needed.
+                As many projects as your server can hold. No plans and no quotas.
               </p>
             </div>
             <Link
@@ -176,7 +177,7 @@ create policy "members read own org projects"
       </main>
 
       <footer className="mx-auto max-w-6xl px-5 py-10 text-sm text-muted-foreground">
-        © 2026 Supabase Multitenant — self-hosted Supabase, one isolated stack per project.
+        © 2026 {PRODUCT_NAME} — self-hosted Supabase, one isolated stack per project.
       </footer>
     </div>
   )

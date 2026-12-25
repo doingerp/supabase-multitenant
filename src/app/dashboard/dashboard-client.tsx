@@ -7,6 +7,7 @@ import { Plus, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import ServerMetricsCards from '@/components/dashboard/ServerMetricsCard'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 interface Project {
   id: string
@@ -173,7 +174,7 @@ export default function DashboardPage({ ready }: { ready: boolean }) {
           <div className="flex flex-col items-center justify-center min-h-[400px] text-center">
             <Card className="w-full max-w-md">
               <CardHeader>
-                <CardTitle>Welcome to Supabase Multitenant</CardTitle>
+                <CardTitle>Welcome to {PRODUCT_NAME}</CardTitle>
                 <CardDescription>
                   Initialize your workspace to get started with managing Supabase projects
                 </CardDescription>

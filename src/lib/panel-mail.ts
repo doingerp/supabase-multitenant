@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { PRODUCT_NAME } from './brand'
 
 /**
  * The panel's own outgoing mail: invitations and password resets.
@@ -41,7 +42,7 @@ export function panelMailConfig(env: Record<string, string | undefined> = proces
     user,
     pass,
     from,
-    senderName: env.PLATFORM_SMTP_SENDER_NAME?.trim() || 'Supabase Multitenant',
+    senderName: env.PLATFORM_SMTP_SENDER_NAME?.trim() || PRODUCT_NAME,
   }
 }
 
@@ -168,6 +169,6 @@ function escapeHtml(value: string): string {
 function wrap(body: string): string {
   return `<div style="max-width:560px;margin:0 auto;padding:24px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;color:#1f2937">
   ${body}
-  <p class="muted" style="color:#6b7280;font-size:13px">Supabase Multitenant</p>
+  <p class="muted" style="color:#6b7280;font-size:13px">${PRODUCT_NAME}</p>
 </div>`
 }
