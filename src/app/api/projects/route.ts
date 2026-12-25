@@ -75,12 +75,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Project name is required' }, { status: 400 })
     }
 
-    // Creating inside an organization requires the permission there; a project
-    // created outside any organization is only ever the creator's own.
-    if (organizationId) {
-      const auth = await requireOrgPermission(request, organizationId, 'project:create')
-      if (auth.response) return auth.response
+    // Also stops a browser tab that still runs an older version of the panel.
+    if (!organizationId) {
+      return NextResponse.json(
+        { error: 'A project needs an organization. Reload the page, then choose New project.' },
+        { status: 400 }
+      )
     }
+    const auth = await requireOrgPermission(request, organizationId, 'project:create')
+    if (auth.response) return auth.response
 
     const result = await createProject(name, session.user.id, description, {
       organizationId,

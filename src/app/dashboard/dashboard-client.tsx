@@ -18,11 +18,11 @@ interface Project {
   runtime?: { state: 'running' | 'degraded' | 'down' | 'missing'; problems: string[] } | null
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({ ready }: { ready: boolean }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [initializing, setInitializing] = useState(false)
-  const [initialized, setInitialized] = useState(false)
+  const [initialized, setInitialized] = useState(ready)
   const [initProgress, setInitProgress] = useState('')
   const [error, setError] = useState('')
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
@@ -70,6 +70,8 @@ export default function DashboardPage() {
         await new Promise(resolve => setTimeout(resolve, 1000))
         setInitialized(true)
         setInitProgress('')
+        // The next step on a new server: an organization to put projects in.
+        router.push('/organizations')
       } else {
         const data = await response.json()
         setError(data.error || 'Initialization failed')

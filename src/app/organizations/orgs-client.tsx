@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Boxes, Plus, Search } from 'lucide-react'
 import {
@@ -29,9 +29,11 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
 
 export function OrgsClient({ initial }: { initial: OrgRow[] }) {
   const router = useRouter()
+  // Somebody on the way to a new project: the organization they pick or make opens its form.
+  const forProject = useSearchParams().get('new') === 'project'
   const [orgs, setOrgs] = useState<OrgRow[]>(initial)
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(forProject && initial.length === 0)
   const [name, setName] = useState('')
   const [type, setType] = useState('Personal')
   const [busy, setBusy] = useState(false)
@@ -55,6 +57,10 @@ export function OrgsClient({ initial }: { initial: OrgRow[] }) {
       const data = await res.json()
       if (!res.ok) {
         setError(data.error || 'Failed to create organization')
+        return
+      }
+      if (forProject) {
+        router.push(`/org/${data.organization.id}?new=1`)
         return
       }
       setOrgs((prev) => [
@@ -91,6 +97,14 @@ export function OrgsClient({ initial }: { initial: OrgRow[] }) {
         </button>
       </div>
 
+      {forProject ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {orgs.length === 0
+            ? 'A project belongs to an organization. Create one first.'
+            : 'Choose the organization for your new project.'}
+        </p>
+      ) : null}
+
       <div className="relative mt-8 max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
@@ -105,7 +119,7 @@ export function OrgsClient({ initial }: { initial: OrgRow[] }) {
         {filtered.map((org) => (
           <li key={org.id}>
             <Link
-              href={`/org/${org.id}`}
+              href={`/org/${org.id}${forProject ? '?new=1' : ''}`}
               className="flex items-center gap-4 rounded-lg border border-border bg-surface px-4 py-4 transition-colors hover:border-brand/50 hover:bg-surface-2"
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-surface-2">

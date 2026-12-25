@@ -26,6 +26,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   as a table with a file editor, versions and logs. The dashboard uses the same style.
 - A custom domain is refused when a project or the panel already uses it, or when the API and Studio get
   the same name. Before, this took the project offline.
+- A project made on the organization page is started right away. Before, it was only created.
+- The panel refuses a new project without an organization.
+- "New project" on the dashboard leads to the organization, and the setup page no longer comes back when all
+  projects are deleted.
 - Deleting a project also removes its Docker network.
 - A project name is refused when its address is already in use. Before, the new project took the address over
   and the older one stopped answering.

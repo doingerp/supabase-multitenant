@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { Github, LayoutGrid, List, Plus, Search, Users } from 'lucide-react'
 import {
   Dialog,
@@ -44,12 +44,13 @@ export function OrgProjects({
   const [statusFilter, setStatusFilter] = useState('')
   const [sort, setSort] = useState<'name' | 'created'>('created')
   const [view, setView] = useState<'grid' | 'list'>('grid')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(useSearchParams().get('new') === '1')
   const [name, setName] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [security, setSecurity] = useState({ dataApi: true, exposeNewTables: true, autoRls: false })
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
 
   const statuses = useMemo(
@@ -103,11 +104,20 @@ export function OrgProjects({
       ])
       setName('')
       setPassword('')
-      setOpen(false)
-      router.refresh()
+
+      // Creating only writes the files. Deploying starts the containers and sets up the database.
+      setStarting(true)
+      const started = await fetch(`/api/projects/${data.project.id}/deploy`, { method: 'POST' }).catch(() => null)
+      if (!started?.ok) {
+        const reason = (await started?.json().catch(() => null))?.error ?? 'no answer from the panel'
+        setError(`The project was created but did not start: ${reason}. Open it and choose Redeploy.`)
+        return
+      }
+      router.push(`/project/${data.project.id}`)
     } catch {
       setError('Failed to create project')
     } finally {
+      setStarting(false)
       setBusy(false)
     }
   }
@@ -390,7 +400,7 @@ export function OrgProjects({
               disabled={busy}
               className="rounded-md bg-brand px-3.5 py-2 text-sm font-medium text-brand-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
             >
-              {busy ? 'Creating…' : 'Create new project'}
+              {starting ? 'Starting, about a minute…' : busy ? 'Creating…' : 'Create new project'}
             </button>
           </DialogFooter>
         </DialogContent>
