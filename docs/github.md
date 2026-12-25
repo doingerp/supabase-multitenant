@@ -39,7 +39,8 @@ GitHub must be able to reach the panel over HTTPS, and the panel must reach `git
 
 - **Anyone who can push to the branch can change the project's database and functions.** Protect it.
 - A function removed from the repository stays live until you delete it.
-- `verify_jwt` in `config.toml` is ignored: JWT checking is one setting for the whole project.
+- `verify_jwt` is read from `config.toml`, as `[functions.<name>]` and `verify_jwt = true` or `false`. A
+  function not listed there keeps its setting, and a new one is checked. Other settings in the file are ignored.
 - Imports go in a `deno.json` in the function's folder. One for all functions is ignored.
 - `VACUUM` and `CREATE INDEX CONCURRENTLY` cannot run in a migration.
 - The deploy key and webhook secret are stored in the panel's database, like project secrets.

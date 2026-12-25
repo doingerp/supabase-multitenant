@@ -1044,7 +1044,7 @@ export default function ConfigureProjectPage({ params }: ConfigureProjectPagePro
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="functions_verify_jwt">Functions Verify JWT</Label>
+                    <Label htmlFor="functions_verify_jwt">Functions Verify JWT (for functions without their own setting)</Label>
                     <Input
                       id="functions_verify_jwt"
                       type="text"

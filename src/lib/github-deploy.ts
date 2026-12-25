@@ -6,6 +6,7 @@ import { prisma } from './db'
 import { createVerifiedDeployBackup } from './deploy-backup'
 import { EdgeFunctionError, readFunctionFiles, restartFunctionsRuntime } from './edge-functions'
 import { filesHash } from './function-files'
+import { verifiesJwt } from './function-jwt'
 import { deployFunctionVersion } from './function-versions'
 import { GithubError, pendingMigrations, readRepository, type Checkout, type RepositoryContent } from './github-repo'
 import { deleteProject } from './project'
@@ -34,15 +35,20 @@ export interface DeployPlan {
   commitSha: string
   commitMessage: string
   migrations: { version: string; name: string; file: string; late: boolean }[]
-  functions: { name: string; change: 'new' | 'changed' | 'same' }[]
+  functions: { name: string; change: 'new' | 'changed' | 'same'; verifyJwt: boolean }[]
   notes: string[]
 }
 
-async function functionChange(slug: string, fn: RepositoryContent['functions'][number]) {
+async function functionPlan(project: Project, { name, files, verifyJwt }: RepositoryContent['functions'][number]) {
   try {
-    return filesHash(await readFunctionFiles(slug, fn.name)) === filesHash(fn.files) ? 'same' : 'changed'
+    const same = filesHash(await readFunctionFiles(project.slug, name)) === filesHash(files)
+    const now = await verifiesJwt(project, name)
+    const verify = verifyJwt ?? now
+    return { name, change: same && verify === now ? ('same' as const) : ('changed' as const), verifyJwt: verify }
   } catch (error) {
-    if (error instanceof EdgeFunctionError && error.status === 404) return 'new'
+    if (error instanceof EdgeFunctionError && error.status === 404) {
+      return { name, change: 'new' as const, verifyJwt: verifyJwt ?? true }
+    }
     throw error
   }
 }
@@ -56,9 +62,7 @@ export async function planDeployment(project: Project, repo: ProjectRepository):
     commitSha: checkout.commitSha,
     commitMessage: checkout.commitMessage,
     migrations: pending.map((m) => ({ version: m.version, name: m.name, file: m.file, late: late.includes(m) })),
-    functions: await Promise.all(
-      checkout.content.functions.map(async (fn) => ({ name: fn.name, change: await functionChange(project.slug, fn) }))
-    ),
+    functions: await Promise.all(checkout.content.functions.map((fn) => functionPlan(project, fn))),
     notes: checkout.content.notes,
   }
 }
@@ -288,10 +292,13 @@ async function deployCheckout(
 
   let restart = false
   try {
-    for (const { name, files } of content.functions) {
-      const fn = await deployFunctionVersion(project, name, files, actor, { origin: 'github', commitSha })
-      if (fn.changed && fn.replaced) restart = true
+    for (const { name, files, verifyJwt } of content.functions) {
+      const before = await verifiesJwt(project, name)
+      const fn = await deployFunctionVersion(project, name, files, actor, { origin: 'github', commitSha, verifyJwt })
+      if (fn.restart) restart = true
       await log(fn.changed ? `Deployed function ${name} (v${fn.version})` : `Function ${name} is unchanged`)
+      const verify = await verifiesJwt(project, name)
+      if (verify !== before || !fn.replaced) await log(`Function ${name}: JWT check ${verify ? 'on' : 'off, anyone can call it'}`)
     }
   } finally {
     // A running worker may still hold replaced code, also when a later function failed.

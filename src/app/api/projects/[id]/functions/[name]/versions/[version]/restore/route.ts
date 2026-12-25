@@ -19,7 +19,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       id: auth.session.user.id,
       email: auth.session.user.email ?? null,
     })
-    if (fn.replaced) await restartFunctionsRuntime(auth.project.slug)
+    if (fn.restart) await restartFunctionsRuntime(auth.project.slug)
     await recordAudit({
       action: 'project.function.restore',
       organizationId: auth.project.organizationId,

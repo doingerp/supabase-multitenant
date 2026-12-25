@@ -13,7 +13,7 @@ import {
   parseDirectory,
   parseRepository,
   pendingMigrations,
-  readSupabaseFolder,
+  readSupabaseFolder, readVerifyJwt,
   signatureMatches,
 } from '../src/lib/github-repo'
 import { withoutOuterTransaction } from '../src/lib/tenant-sql'
@@ -80,7 +80,23 @@ describe('reading a repository', () => {
       ['one', ['../_shared/cors.ts', 'index.ts']],
       ['two', ['index.ts']],
     ])
-    expect(content.notes.join('\n')).toMatch(/readme\.md[\s\S]*empty[\s\S]*verify_jwt/)
+    expect(content.notes.join('\n')).toMatch(/readme\.md[\s\S]*empty/)
+    expect(content.functions.map((f) => f.verifyJwt)).toEqual([false, undefined])
+  })
+
+  it('reads verify_jwt per function, and counts what it cannot read', () => {
+    const { settings, unread } = readVerifyJwt(
+      [
+        '[api]', 'verify_jwt = false',
+        '[functions.a]', '# verify_jwt = true', 'verify_jwt = false # webhook', 'schedule = "* * * * *"',
+        '[functions."b-2"]', 'enabled = true', 'verify_jwt=true',
+        '[functions.c]', 'verify_jwt = "false"',
+        '[auth]', 'x = 1',
+      ].join('\r\n')
+    )
+    expect([...settings]).toEqual([['a', false], ['b-2', true]])
+    expect(unread).toBe(2)
+    expect(readVerifyJwt('[functions]\na = { verify_jwt = false }')).toEqual({ settings: new Map(), unread: 1 })
   })
 
   it('stops on anything it would get wrong', async () => {

@@ -200,7 +200,8 @@ export interface Migration {
 
 export interface RepositoryContent {
   migrations: Migration[]
-  functions: { name: string; files: FunctionFiles }[]
+  /** `verifyJwt` only when config.toml sets it. */
+  functions: { name: string; files: FunctionFiles; verifyJwt?: boolean }[]
   /** seed.sql, run once in a new branch and never in the main project. */
   seed: string | null
   /** Things in the folder the panel does not use, to be shown rather than dropped silently. */
@@ -236,6 +237,28 @@ async function readFolder(dir: string, prefix: string): Promise<{ name: string; 
     }
   }
   return out
+}
+
+/**
+ * The verify_jwt lines of config.toml, in the form Supabase's CLI writes. Lines in another form are
+ * counted, not guessed: those functions keep their setting, or are checked if they are new.
+ */
+export function readVerifyJwt(config: string): { settings: Map<string, boolean>; unread: number } {
+  const settings = new Map<string, boolean>()
+  let unread = 0
+  let fn: string | null = null
+  for (const line of config.split(/\r?\n/)) {
+    if (/^\s*#/.test(line)) continue
+    if (/^\s*\[/.test(line)) {
+      const header = /^\s*\[\s*functions\s*\.\s*(?:"([^"]+)"|'([^']+)'|([\w-]+))\s*\]\s*(?:#.*)?$/.exec(line)
+      fn = header ? (header[1] ?? header[2] ?? header[3]) : null
+    }
+    if (!/\bverify_jwt\b/.test(line.replace(/#.*$/, ''))) continue
+    const value = /^\s*verify_jwt\s*=\s*(true|false)\s*(?:#.*)?$/.exec(line)
+    if (fn && value) settings.set(fn, value[1] === 'true')
+    else unread++
+  }
+  return { settings, unread }
 }
 
 /** Read and check everything before anything is deployed, so a bad file stops the whole deploy. */
@@ -293,8 +316,12 @@ export async function readSupabaseFolder(dir: string): Promise<RepositoryContent
     content.seed = await readText(path.join(dir, 'seed.sql'), 'seed.sql')
   }
   const config = await fs.readFile(path.join(dir, 'config.toml'), 'utf8').catch(() => '')
-  if (/^\s*verify_jwt\s*=/m.test(config)) {
-    content.notes.push('Ignored verify_jwt in config.toml: here JWT checking is one setting for the whole project')
+  const jwt = readVerifyJwt(config)
+  for (const fn of content.functions) fn.verifyJwt = jwt.settings.get(fn.name)
+  if (jwt.unread) {
+    content.notes.push(
+      `Could not read ${jwt.unread} verify_jwt line(s) in config.toml: write them as [functions.<name>] and verify_jwt = true or false`
+    )
   }
   return content
 }

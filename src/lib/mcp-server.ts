@@ -8,7 +8,8 @@ import { scopeSatisfies, type ApiTokenScope, type PlatformActor } from './api-to
 import { createBranch, deleteBranch, listBranches, loadBranch, requestMerge } from './branches'
 import { planMerge } from './branch-merge'
 import { prisma } from './db'
-import { listFunctions, readFunctionFiles, restartFunctionsRuntime, type DeployedFunction } from './edge-functions'
+import { verifiesJwt } from './function-jwt'
+import { listFunctions, readFunctionFiles, restartFunctionsRuntime } from './edge-functions'
 import {
   deleteFunctionKeepingHistory,
   deployFunctionVersion,
@@ -16,6 +17,7 @@ import {
   listFunctionVersions,
   readFunctionVersion,
   restoreFunctionVersion,
+  type VersionedDeploy,
 } from './function-versions'
 import { normalizeFiles } from './function-files'
 import { createProject, deployProject, pauseProject, resumeProject } from './project'
@@ -132,7 +134,7 @@ const DEPLOY_NOTE = `
 
 On this self-hosted panel:
 - The entrypoint is index.ts. Send every file the function needs, text only: this replaces all its files. Name shared code ../_shared/<file>; each function keeps its own copy.
-- verify_jwt is ignored, because JWT checking is a project-wide setting. The result's "status" says whether the function is public. If it is, check authorization inside the function unless it is meant to be public.
+- verify_jwt works per function, as on Supabase Cloud. Every deploy sets it, so pass false again for a function that has it turned off. With false anyone can call the function: check authorization inside it unless it is meant to be public.
 - Every deploy is kept as a version that restore_edge_function_version can bring back.`
 
 /** A project's state in Supabase Cloud's words, which agents wait for after creating a project. */
@@ -175,20 +177,18 @@ export function createPanelMcpServer(ctx: McpContext): Server {
     return Object.fromEntries(rows.map((r) => [r.key, r.value]))
   }
 
-  /** What the runtime really does with JWTs: a project-wide switch, not a per-function one. */
-  async function jwtSetting(project: Project) {
-    const verify = (await envOf(project)).FUNCTIONS_VERIFY_JWT === 'true'
+  async function jwtSetting(project: Project, name: string) {
+    const verify = await verifiesJwt(project, name)
     return {
       verify_jwt: verify,
-      status: verify ? 'ACTIVE' : 'ACTIVE (public: this project does not verify JWTs for functions)',
+      status: verify ? 'ACTIVE' : 'ACTIVE (public: JWTs are not verified for this function)',
     }
   }
 
-  async function describeDeploy(project: Project, fn: DeployedFunction & { version: number }) {
-    // A replaced function may still be held by a running worker.
-    if (fn.replaced) await restartFunctionsRuntime(project.slug)
+  async function describeDeploy(project: Project, fn: VersionedDeploy) {
+    if (fn.restart) await restartFunctionsRuntime(project.slug)
     const updated = Date.parse(fn.updatedAt)
-    return { id: fn.name, slug: fn.name, name: fn.name, version: fn.version, updated_at: updated, ...(await jwtSetting(project)) }
+    return { id: fn.name, slug: fn.name, name: fn.name, version: fn.version, updated_at: updated, ...(await jwtSetting(project, fn.name)) }
   }
 
   async function latestVersion(project: Project, name: string): Promise<number> {
@@ -313,7 +313,7 @@ export function createPanelMcpServer(ctx: McpContext): Server {
     functions: {
       async listEdgeFunctions(ref) {
         const project = await loadProject(ref)
-        const [fns, jwt] = await Promise.all([listFunctions(project.slug), jwtSetting(project)])
+        const fns = await listFunctions(project.slug)
         return Promise.all(
           fns.map(async (f) => ({
             id: f.name,
@@ -321,7 +321,7 @@ export function createPanelMcpServer(ctx: McpContext): Server {
             name: f.name,
             version: await latestVersion(project, f.name),
             updated_at: Date.parse(f.updatedAt),
-            ...jwt,
+            ...(await jwtSetting(project, f.name)),
           }))
         )
       },
@@ -334,17 +334,20 @@ export function createPanelMcpServer(ctx: McpContext): Server {
           name,
           version: await latestVersion(project, name),
           entrypoint_path: 'index.ts',
-          ...(await jwtSetting(project)),
+          ...(await jwtSetting(project, name)),
           files: Object.entries(files).map(([file, content]) => ({ name: file, content })),
         }
       },
-      async deployEdgeFunction(ref, { name, files, entrypoint_path }) {
+      async deployEdgeFunction(ref, { name, files, entrypoint_path, verify_jwt }) {
         if (ctx.readOnly) throw new McpToolError('This connection is read-only')
         if (entrypoint_path.replace(/^\.\//, '') !== 'index.ts') {
           throw new McpToolError('The entrypoint must be index.ts')
         }
         const project = await loadProject(ref)
-        const fn = await deployFunctionVersion(project, name, normalizeFiles(files), author, { origin: 'mcp' })
+        const fn = await deployFunctionVersion(project, name, normalizeFiles(files), author, {
+          origin: 'mcp',
+          verifyJwt: verify_jwt,
+        })
         await audit(project, 'project.function.deploy', { name: fn.name, version: fn.version, sizeBytes: fn.sizeBytes })
         return describeDeploy(project, fn)
       },

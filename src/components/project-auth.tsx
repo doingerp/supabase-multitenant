@@ -77,6 +77,8 @@ export function ProjectAuth({
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
+  /** The setting last saved: its message is shown beside it. */
+  const [savedId, setSavedId] = useState<string | null>(null)
 
   const api = `/api/projects/${projectId}/auth/providers`
 
@@ -105,6 +107,7 @@ export function ProjectAuth({
 
   async function save(id: string, label: string, body: Record<string, unknown> & { enabled: boolean }) {
     setBusy(id)
+    setSavedId(id)
     setError('')
     setSaved('')
     try {
@@ -126,6 +129,13 @@ export function ProjectAuth({
     }
   }
 
+  const message = (
+    <>
+      {error && <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}
+      {saved && <p role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">{saved}</p>}
+    </>
+  )
+
   return (
     <div className="space-y-6">
       {usersUrl && (
@@ -133,8 +143,7 @@ export function ProjectAuth({
           Users <ExternalLink className="h-3.5 w-3.5" />
         </a>
       )}
-      {error && <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}
-      {saved && <p role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">{saved}</p>}
+      {savedId === null && message}
       {canRead && !settings && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
 
       {settings && (
@@ -171,6 +180,9 @@ export function ProjectAuth({
                 </li>
               ))}
             </ul>
+            {settings.methods.some((m) => m.id === savedId) && (error || saved) && (
+              <div className="border-t border-border px-5 py-3">{message}</div>
+            )}
           </section>
 
           <section className="rounded-xl border border-border bg-card">
@@ -261,6 +273,7 @@ export function ProjectAuth({
                       )}
                     </form>
                   )}
+                  {savedId === p.id && (error || saved) && <div className="px-5 pb-4 pt-2">{message}</div>}
                 </li>
               ))}
             </ul>

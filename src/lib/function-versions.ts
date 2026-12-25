@@ -10,6 +10,7 @@ import {
   readFunctionFiles,
   type DeployedFunction,
 } from './edge-functions'
+import { jwtSettingForDeploy, readJwtSetting, writeJwtSetting } from './function-jwt'
 import { ENTRY, filesHash, filesSize, normalizeFiles, type FunctionFiles } from './function-files'
 
 /**
@@ -90,6 +91,12 @@ export interface DeployOptions {
   commitSha?: string
   /** Keep the function's other live files, for an editor that shows only index.ts. */
   keepOtherFiles?: boolean
+  /** Check the caller's JWT. Left out: keep the function's setting, or on for a new function. */
+  verifyJwt?: boolean
+}
+
+async function lockFunctions(tx: Prisma.TransactionClient, projectId: string): Promise<void> {
+  await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`fn:${projectId}`}, 0))`
 }
 
 /**
@@ -102,11 +109,11 @@ async function recordChange<T>(
   name: string,
   deploy: { files: FunctionFiles; options: DeployOptions } | null,
   actor: FunctionActor,
-  change: (files: FunctionFiles) => Promise<T>
+  change: (files: FunctionFiles, live: boolean) => Promise<T>
 ): Promise<{ result: T; version: number | null; changed: boolean }> {
   return prisma.$transaction(
     async (tx) => {
-      await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`fn:${project.id}`}, 0))`
+      await lockFunctions(tx, project.id)
 
       const latest = await tx.projectFunctionVersion.findFirst({
         where: { projectId: project.id, name },
@@ -144,13 +151,18 @@ async function recordChange<T>(
         })
       }
       const changed = planned.some((p) => p.origin !== 'existing')
-      return { result: await change(files), version: newest, changed }
+      return { result: await change(files, live !== null), version: newest, changed }
     },
     { maxWait: 10_000, timeout: 30_000 }
   )
 }
 
-export type VersionedDeploy = DeployedFunction & { version: number; changed: boolean }
+export type VersionedDeploy = DeployedFunction & {
+  version: number
+  changed: boolean
+  /** The runtime must restart: a worker may hold replaced code, or its router was updated. */
+  restart: boolean
+}
 
 /** Deploy a function and record the version. Unchanged live code adds no version. */
 export async function deployFunctionVersion(
@@ -162,10 +174,33 @@ export async function deployFunctionVersion(
 ): Promise<VersionedDeploy> {
   const fnName = assertFunctionName(name)
   const files = normalizeFiles(Object.entries(input).map(([file, content]) => ({ name: file, content })))
-  const { result, version, changed } = await recordChange(project, fnName, { files, options }, actor, (all) =>
-    deployFunction(project.slug, fnName, all)
+  const { result, version, changed } = await recordChange(project, fnName, { files, options }, actor, async (all, live) => {
+    const own = await readJwtSetting(project.slug, fnName)
+    const verify = jwtSettingForDeploy({ asked: options.verifyJwt, own, live, restore: options.origin === 'restore' })
+    // Close before the code goes live, open only after it did.
+    const save = verify !== null && (verify !== own || !live)
+    const closed = save && verify ? await writeJwtSetting(project.slug, fnName, true) : false
+    const fn = await deployFunction(project.slug, fnName, all)
+    const opened = save && !verify ? await writeJwtSetting(project.slug, fnName, false) : false
+    return { fn, routerChanged: closed || opened }
+  })
+  const { fn, routerChanged } = result
+  return { ...fn, version: version as number, changed, restart: (changed && fn.replaced) || routerChanged }
+}
+
+/** Turn a live function's JWT check on or off. True when the runtime must restart to follow it. */
+export async function setFunctionVerifyJwt(project: Project, name: string, verify: boolean): Promise<boolean> {
+  assertFunctionName(name)
+  return prisma.$transaction(
+    async (tx) => {
+      await lockFunctions(tx, project.id)
+      if ((await liveFiles(project.slug, name)) === null) {
+        throw new EdgeFunctionError(`Function "${name}" does not exist`, 404)
+      }
+      return writeJwtSetting(project.slug, name, verify)
+    },
+    { maxWait: 10_000, timeout: 30_000 }
   )
-  return { ...result, version: version as number, changed }
 }
 
 /** Delete a function's live code. Its history stays, so it can be restored. */

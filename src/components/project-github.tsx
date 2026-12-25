@@ -26,7 +26,7 @@ interface Plan {
   commitSha: string
   commitMessage: string
   migrations: { version: string; file: string; late: boolean }[]
-  functions: { name: string; change: 'new' | 'changed' | 'same' }[]
+  functions: { name: string; change: 'new' | 'changed' | 'same'; verifyJwt: boolean }[]
   notes: string[]
 }
 
@@ -311,7 +311,7 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
                   {plan.functions.length === 0 && <p>None</p>}
                   {plan.functions.map((f) => (
                     <p key={f.name} className="font-mono text-xs">
-                      {f.name} ({f.change === 'same' ? 'unchanged' : f.change})
+                      {f.name} ({f.change === 'same' ? 'unchanged' : f.change}){!f.verifyJwt && ' · JWT check off'}
                     </p>
                   ))}
                 </div>

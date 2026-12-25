@@ -1,3 +1,4 @@
+import { ensureJwtRouter } from './function-jwt'
 import { promises as fs } from 'fs'
 import * as path from 'path'
 import { exec } from 'child_process'
@@ -308,6 +309,9 @@ export async function createProject(
 
     // Write the modified docker-compose.yml back
     await fs.writeFile(dockerComposeFile, dockerComposeContent)
+
+    // An unknown router still runs functions; only the setting per function is refused later.
+    await ensureJwtRouter(slug).catch((error) => console.warn(`Project ${slug}:`, error.message))
 
     // The env_file above must exist or `docker compose up` fails; start empty.
     await writeSecretFile(path.join(projectDir, 'docker', FUNCTIONS_ENV_FILE), '')

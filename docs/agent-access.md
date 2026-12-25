@@ -75,8 +75,8 @@ Supabase's own `@supabase/mcp-server-supabase` package, so they are named as on 
   chooses those, so they prevent mistakes; they are not a security boundary.
 - A function can have several text files. The entrypoint is `index.ts`; shared code is named
   `../_shared/<file>`.
-- JWT checking for functions is a project-wide setting (`FUNCTIONS_VERIFY_JWT`, off by default), so a
-  deployed function is public unless it checks authorization itself. The deploy result says so.
+- `verify_jwt` works per function, and is on unless the deploy says `false`. Every deploy over MCP sets it.
+  Functions deployed before this setting existed follow the project's `FUNCTIONS_VERIFY_JWT`.
 - Not offered yet, compared with Supabase Cloud: resetting or rebasing a branch, advisors, TypeScript types, docs search,
   function secrets.
 - SQL runs as `postgres` in one transaction. `VACUUM` and `CREATE INDEX CONCURRENTLY` are refused, and

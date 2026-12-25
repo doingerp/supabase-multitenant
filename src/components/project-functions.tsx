@@ -10,6 +10,7 @@ interface Fn {
   name: string
   updatedAt: string
   sizeBytes: number
+  verifyJwt: boolean
 }
 
 interface Version {
@@ -30,6 +31,7 @@ interface Open {
   name: string
   live: Files | null
   isNew: boolean
+  verifyJwt: boolean
   versions: Version[]
   logs: string[]
 }
@@ -103,11 +105,11 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
     setError(null)
     setCompare(null)
     const [detail, history] = await Promise.all([
-      isDeleted ? { files: null, logs: [] } : request(`${base}/${name}`),
+      isDeleted ? { files: null, logs: [], verifyJwt: true } : request(`${base}/${name}`),
       request(`${base}/${name}/versions`),
     ])
     if (!detail || !history) return
-    setOpen({ name, live: detail.files, isNew: false, versions: history.versions, logs: detail.logs })
+    setOpen({ name, live: detail.files, isNew: false, verifyJwt: detail.verifyJwt, versions: history.versions, logs: detail.logs })
     setFiles(detail.files ?? {})
     setFile(ENTRY)
     if (!keepTab) setTab(isDeleted ? 'versions' : 'code')
@@ -117,7 +119,7 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
     setError(null)
     setNotice(null)
     setCompare(null)
-    setOpen({ name: '', live: null, isNew: true, versions: [], logs: [] })
+    setOpen({ name: '', live: null, isNew: true, verifyJwt: true, versions: [], logs: [] })
     setFiles({ [ENTRY]: STARTER })
     setFile(ENTRY)
     setTab('code')
@@ -153,12 +155,29 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
       const j = await request(base, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: open.name, files }),
+        // A live function's setting is changed by its switch, not by a deploy.
+        body: JSON.stringify({ name: open.name, files, ...(open.isNew ? { verifyJwt: open.verifyJwt } : {}) }),
       })
       if (!j) return
       await show(j.function.name)
       setNotice(`Deployed ${j.function.name} (v${j.function.version})`)
     })
+
+  const toggleJwt = () => {
+    if (!open) return
+    const verifyJwt = !open.verifyJwt
+    if (open.isNew) return setOpen({ ...open, verifyJwt })
+    void run(async () => {
+      const j = await request(`${base}/${open.name}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verifyJwt }),
+      })
+      if (!j) return
+      setOpen((now) => now && { ...now, verifyJwt })
+      setNotice(`Verify JWT is ${verifyJwt ? 'on' : 'off'} for ${open.name}`)
+    })
+  }
 
   const restore = (version: number) =>
     run(async () => {
@@ -238,6 +257,7 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
               <tr>
                 <th className="px-4 py-2.5 font-medium">Name</th>
                 <th className="px-4 py-2.5 font-medium">URL</th>
+                <th className="px-4 py-2.5 font-medium">Verify JWT</th>
                 <th className="px-4 py-2.5 font-medium">Updated</th>
                 <th className="px-4 py-2.5 font-medium">Size</th>
               </tr>
@@ -262,6 +282,9 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
                         <Copy className="h-3.5 w-3.5" />
                       </button>
                     </span>
+                  </td>
+                  <td className={`px-4 py-3 ${f.verifyJwt ? 'text-muted-foreground' : 'text-amber-300'}`}>
+                    {f.verifyJwt ? 'On' : 'Off'}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
                     {new Date(f.updatedAt).toLocaleString()}
@@ -352,6 +375,31 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
         </div>
       </div>
       {messages}
+
+      {!isDeleted && (
+        <div className="mb-4 flex items-center justify-between gap-4 rounded-lg border border-border bg-card px-4 py-3">
+          <div>
+            <p className="text-sm">Verify JWT</p>
+            <p className="text-xs text-muted-foreground">
+              {open.verifyJwt
+                ? 'Callers need a valid key or login of this project. The public anon key also passes, so check the user in your code.'
+                : 'Anyone can call this function. Use this for webhooks, and check the caller in your code.'}
+            </p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={open.verifyJwt}
+            aria-label="Verify JWT"
+            disabled={busy}
+            onClick={toggleJwt}
+            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${open.verifyJwt ? 'bg-brand' : 'bg-muted-foreground/40'}`}
+          >
+            <span
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-[left] ${open.verifyJwt ? 'left-[18px]' : 'left-0.5'}`}
+            />
+          </button>
+        </div>
+      )}
 
       {tabs.length > 0 && (
         <div role="tablist" className="mb-4 flex gap-5 border-b border-border">

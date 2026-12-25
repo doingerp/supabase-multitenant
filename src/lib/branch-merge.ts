@@ -6,6 +6,7 @@ import { createVerifiedDeployBackup } from './deploy-backup'
 import { prisma } from './db'
 import { listFunctions, readFunctionFiles, restartFunctionsRuntime } from './edge-functions'
 import { filesHash, type FunctionFiles } from './function-files'
+import { verifiesJwt } from './function-jwt'
 import { deployFunctionVersion } from './function-versions'
 import { GithubError } from './github-repo'
 import { readMigrationHistory } from './tenant-clone'
@@ -142,9 +143,13 @@ export async function executeMerge(
 
   let restart = false
   try {
-    for (const { name } of plan.functions) {
-      const fn = await deployFunctionVersion(parent, name, plan.files[name], actor, { origin: 'merge' })
-      if (fn.changed && fn.replaced) restart = true
+    for (const { name, change } of plan.functions) {
+      const fn = await deployFunctionVersion(parent, name, plan.files[name], actor, {
+        origin: 'merge',
+        // The project keeps its own setting for a function it already has.
+        verifyJwt: change === 'new' ? await verifiesJwt(project, name) : undefined,
+      })
+      if (fn.restart) restart = true
       await log(`Deployed function ${name} (v${fn.version})`)
     }
   } finally {

@@ -4,6 +4,7 @@ import { runWithStdin } from './exec-stdin'
 import { BRANCH_LIMIT_MESSAGE, MAX_ACTIVE_BRANCHES, countActiveBranches } from './branch-limit'
 import { BranchError, functionHashes, planMerge } from './branch-merge'
 import { prisma } from './db'
+import { verifiesJwt } from './function-jwt'
 import { deployFunctionVersion } from './function-versions'
 import { enqueueDeployment } from './github-deploy'
 import { parseBranch } from './github-repo'
@@ -131,7 +132,7 @@ async function build(branchId: string, actor: Actor): Promise<void> {
 
     const functions = await functionHashes(parent.slug)
     for (const [name, { files }] of Object.entries(functions)) {
-      await deployFunctionVersion(project, name, files, actor, { origin: 'copy' })
+      await deployFunctionVersion(project, name, files, actor, { origin: 'copy', verifyJwt: await verifiesJwt(parent, name) })
     }
     await prisma.projectBranch.update({
       where: { id: branchId },
