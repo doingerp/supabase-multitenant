@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { parseAuthWrite } from '../src/lib/auth-provider-settings'
 import {
+  AUTH_PROVIDERS,
   callbackUrl,
   ensureAuthProviderEnv,
+  methodEnvEntry,
+  methodViews,
   providerEnvEntries,
   providerKeys,
   providerViews,
@@ -119,4 +123,58 @@ describe('ensureAuthProviderEnv', () => {
   it('leaves a compose without an auth service untouched', () => {
     expect(ensureAuthProviderEnv('services:\n  db:\n    image: pg\n')).toBe('services:\n  db:\n    image: pg\n')
   })
+})
+
+describe('providers with an address', () => {
+  const ready = { hasSecret: true, hasClientId: true }
+
+  it('requires the realm of Keycloak, but keeps one already on file', () => {
+    expect(validateProviderInput({ provider: 'keycloak', enabled: true }, ready)).toMatch(/Realm URL is required/)
+    expect(validateProviderInput({ provider: 'keycloak', enabled: true, url: '' }, { ...ready, hasUrl: true })).toMatch(/required/)
+    expect(validateProviderInput({ provider: 'keycloak', enabled: true }, { ...ready, hasUrl: true })).toBeNull()
+    expect(validateProviderInput({ provider: 'azure', enabled: true, url: '' }, ready)).toBeNull()
+  })
+
+  it('accepts only https', () => {
+    expect(validateProviderInput({ provider: 'azure', enabled: true, url: 'http://a.example' }, ready)).toMatch(/https/)
+  })
+
+  it('writes and clears it, only where GoTrue reads it', () => {
+    const url = (provider: string, value: string) => providerEnvEntries({ provider, enabled: true, url: value }, 'https://a.com')
+    expect(url('azure', 'https://t.example/x/')).toMatchObject({ GOTRUE_EXTERNAL_AZURE_URL: 'https://t.example/x' })
+    expect(url('azure', '')).toMatchObject({ GOTRUE_EXTERNAL_AZURE_URL: '' })
+    expect(url('github', 'https://t.example')).not.toHaveProperty('GOTRUE_EXTERNAL_GITHUB_URL')
+  })
+
+  it('refuses characters that docker compose would interpret', () => {
+    for (const secret of ['a$b', 'a b', "a'b", 'a#b']) {
+      expect(validateProviderInput({ provider: 'github', enabled: true, clientId: 'x', secret }, none)).toMatch(/cannot contain/)
+    }
+  })
+})
+
+describe('sign-in methods', () => {
+  it('reads what is on, also for variables that say what is off', () => {
+    const on = (env: Record<string, string>) => methodViews(env).filter((m) => m.enabled).map((m) => m.id)
+    expect(on({})).toEqual(['signup', 'email', 'email_confirm'])
+    expect(on({ DISABLE_SIGNUP: 'true', ENABLE_EMAIL_AUTOCONFIRM: 'true', ENABLE_PHONE_SIGNUP: 'true' })).toEqual(['email', 'phone'])
+  })
+
+  it('writes one variable, the right way round', () => {
+    expect(methodEnvEntry('signup', false)).toEqual({ DISABLE_SIGNUP: 'true' })
+    expect(methodEnvEntry('email_confirm', true)).toEqual({ ENABLE_EMAIL_AUTOCONFIRM: 'false' })
+    expect(methodEnvEntry('phone', false)).toEqual({ ENABLE_PHONE_SIGNUP: 'false' })
+    expect(methodEnvEntry('nope', true)).toBeNull()
+  })
+
+  it('tells the two kinds of request apart', () => {
+    expect(parseAuthWrite({ method: 'phone', enabled: false })).toEqual({ method: 'phone', enabled: false })
+    expect(parseAuthWrite({ provider: 'x', enabled: true, secret: '' })).toMatchObject({ provider: 'x', secret: undefined })
+    expect(parseAuthWrite({ provider: 'x' })).toBeNull()
+  })
+})
+
+it('passes every offered provider through to the auth service', () => {
+  const out = ensureAuthProviderEnv(COMPOSE)
+  for (const p of AUTH_PROVIDERS) expect(out).toContain(`GOTRUE_EXTERNAL_${p.id.toUpperCase()}_SECRET:`)
 })

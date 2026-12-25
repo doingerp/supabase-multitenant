@@ -27,6 +27,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A custom domain is refused when a project or the panel already uses it, or when the API and Studio get
   the same name. Before, this took the project offline.
 - A project made on the organization page is started right away. Before, it was only created.
+- **Authentication page in every project**: switches for sign-up, email, email confirmation, phone and
+  anonymous users, and 19 sign-in providers (before: 5). It replaces the section on the Configure page.
+- Phone sign-up is off in new projects. It was on without an SMS service, which accepts any number unchecked.
 - The panel refuses a new project without an organization.
 - "New project" on the dashboard leads to the organization, and the setup page no longer comes back when all
   projects are deleted.

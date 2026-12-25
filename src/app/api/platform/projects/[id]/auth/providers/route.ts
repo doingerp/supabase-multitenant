@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { apiTokenErrorResponse, requirePlatformAccess } from '@/lib/api-tokens'
-import { readProviders, saveProvider } from '@/lib/auth-provider-settings'
+import { parseAuthWrite, readAuthSettings, saveAuthSetting } from '@/lib/auth-provider-settings'
 import { prisma } from '@/lib/db'
 
 /**
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
     await requirePlatformAccess(request, 'read')
     const project = await resolve((await ctx.params).id)
     if (!project) return NextResponse.json({ error: 'No such project' }, { status: 404 })
-    return NextResponse.json({ providers: await readProviders(project.id) })
+    return NextResponse.json(await readAuthSettings(project.id))
   } catch (error) {
     return apiTokenErrorResponse(error)
   }
@@ -30,22 +30,15 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
     const project = await resolve((await ctx.params).id)
     if (!project) return NextResponse.json({ error: 'No such project' }, { status: 404 })
 
-    const body = (await request.json().catch(() => null)) as {
-      provider?: string
-      enabled?: boolean
-      clientId?: string
-      secret?: string
-    } | null
-    if (!body || typeof body.provider !== 'string' || typeof body.enabled !== 'boolean') {
-      return NextResponse.json({ error: 'Send {"provider": "...", "enabled": true|false}' }, { status: 400 })
+    const input = parseAuthWrite(await request.json().catch(() => null))
+    if (!input) {
+      return NextResponse.json(
+        { error: 'Send {"provider": "...", "enabled": true|false} or {"method": "...", "enabled": true|false}' },
+        { status: 400 }
+      )
     }
 
-    const result = await saveProvider(project.id, {
-      provider: body.provider,
-      enabled: body.enabled,
-      clientId: typeof body.clientId === 'string' ? body.clientId : undefined,
-      secret: typeof body.secret === 'string' && body.secret ? body.secret : undefined,
-    })
+    const result = await saveAuthSetting(project.id, input)
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
     await prisma.auditLog
@@ -55,12 +48,13 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
           targetType: 'project',
           targetId: project.id,
           actorId: actor.userId,
-          metadata: { slug: project.slug, provider: body.provider, enabled: body.enabled, via: actor.kind },
+          metadata: { slug: project.slug, ...('method' in input ? { method: input.method } : { provider: input.provider }), enabled: input.enabled, via: actor.kind },
         },
       })
       .catch(() => undefined)
 
-    return NextResponse.json({ providers: result.providers, recreated: result.recreated })
+    const { providers, methods, mailReady, recreated } = result
+    return NextResponse.json({ providers, methods, mailReady, recreated })
   } catch (error) {
     return apiTokenErrorResponse(error)
   }

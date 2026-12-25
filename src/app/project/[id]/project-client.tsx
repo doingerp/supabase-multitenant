@@ -8,6 +8,7 @@ import { ProjectBranches } from '@/components/project-branches'
 import { ProjectGithub } from '@/components/project-github'
 import { ProjectServices, ProjectStorage } from '@/components/project-storage'
 import { ProjectLogs } from '@/components/project-logs'
+import { ProjectAuth } from '@/components/project-auth'
 import { ProjectSidebar } from '@/components/project-sidebar'
 import { ProjectUsage } from '@/components/project-usage'
 import { useEffect, useState } from 'react'
@@ -50,6 +51,7 @@ const STATUS_TONE: Record<string, string> = {
 const SECTIONS = [
   ['overview', 'Project Overview', ''],
   ['backups', 'Backups', 'Copies of the database. Taken every day, and before a deploy from GitHub changes it.'],
+  ['auth', 'Authentication', 'How the users of this project sign in.'],
   ['storage', 'Storage', 'Files and buckets of this project.'],
   ['functions', 'Edge Functions', 'Deploy edge functions to handle complex business logic.'],
   ['branches', 'Branches', 'Test changes on a copy of this project, then merge them.'],
@@ -122,6 +124,7 @@ export function ProjectClient({
 
   const visible = SECTIONS.filter(([id]) => {
     if (id === 'backups') return can('backup:read')
+    if (id === 'auth') return can('env:read') || can('db:inspect')
     if (id === 'functions' || id === 'logs') return can('project:deploy')
     // A branch has no branches or repository of its own.
     if (id === 'github' || id === 'branches') return !parent && can('project:deploy') && can('db:sql')
@@ -600,6 +603,14 @@ export function ProjectClient({
       )}
 
       {section === 'reports' && can('analytics:read') && <ProjectUsage projectId={project.id} />}
+      {section === 'auth' && (
+        <ProjectAuth
+          projectId={project.id}
+          canRead={can('env:read')}
+          canEdit={can('env:write')}
+          usersUrl={studioHref && can('db:inspect') ? `${studioHref.replace(/\/$/, '')}/project/default/auth/users` : null}
+        />
+      )}
       {section === 'storage' && <ProjectStorage projectId={project.id} canDeploy={can('project:deploy')} />}
       {section === 'functions' && can('project:deploy') && (
         <ProjectFunctions projectId={project.id} apiUrl={publicUrl} />

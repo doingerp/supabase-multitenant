@@ -32,7 +32,7 @@ const GROUPS: Entry[][] = [
   ],
   [
     { studio: 'database/tables', label: 'Database', icon: Database },
-    { studio: 'auth/users', label: 'Authentication', icon: Lock },
+    { id: 'auth', label: 'Authentication', icon: Lock },
     { id: 'storage', label: 'Storage', icon: FolderClosed },
     { id: 'functions', label: 'Edge Functions', icon: Zap },
   ],

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { recordAudit, requireProjectPermission } from '@/lib/access'
-import { readProviders, saveProvider } from '@/lib/auth-provider-settings'
+import { parseAuthWrite, readAuthSettings, saveAuthSetting } from '@/lib/auth-provider-settings'
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -21,9 +21,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     const auth = await requireProjectPermission(request, id, 'env:read')
     if (auth.response) return auth.response
 
-    const providers = await readProviders(id)
-    if (!providers) return NextResponse.json({ error: 'No such project' }, { status: 404 })
-    return NextResponse.json({ providers })
+    const settings = await readAuthSettings(id)
+    if (!settings) return NextResponse.json({ error: 'No such project' }, { status: 404 })
+    return NextResponse.json(settings)
   } catch (error) {
     console.error('Get auth providers error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
@@ -36,22 +36,15 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const auth = await requireProjectPermission(request, id, 'env:write')
     if (auth.response) return auth.response
 
-    const body = (await request.json().catch(() => null)) as {
-      provider?: string
-      enabled?: boolean
-      clientId?: string
-      secret?: string
-    } | null
-    if (!body || typeof body.provider !== 'string' || typeof body.enabled !== 'boolean') {
-      return NextResponse.json({ error: 'Send {"provider": "...", "enabled": true|false}' }, { status: 400 })
+    const input = parseAuthWrite(await request.json().catch(() => null))
+    if (!input) {
+      return NextResponse.json(
+        { error: 'Send {"provider": "...", "enabled": true|false} or {"method": "...", "enabled": true|false}' },
+        { status: 400 }
+      )
     }
 
-    const result = await saveProvider(id, {
-      provider: body.provider,
-      enabled: body.enabled,
-      clientId: typeof body.clientId === 'string' ? body.clientId : undefined,
-      secret: typeof body.secret === 'string' && body.secret ? body.secret : undefined,
-    })
+    const result = await saveAuthSetting(id, input)
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
     await recordAudit({
@@ -61,10 +54,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       actorEmail: auth.session.user.email,
       targetType: 'project',
       targetId: id,
-      metadata: { provider: body.provider, enabled: body.enabled, recreated: result.recreated },
+      metadata: { ...('method' in input ? { method: input.method } : { provider: input.provider }), enabled: input.enabled, recreated: result.recreated },
     })
 
-    return NextResponse.json({ providers: result.providers, recreated: result.recreated })
+    const { providers, methods, mailReady, recreated } = result
+    return NextResponse.json({ providers, methods, mailReady, recreated })
   } catch (error) {
     console.error('Save auth provider error:', error)
     return NextResponse.json(

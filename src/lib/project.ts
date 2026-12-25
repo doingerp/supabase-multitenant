@@ -382,7 +382,8 @@ export async function createProject(
       SMTP_PASS: 'fake_mail_password',
       SMTP_SENDER_NAME: 'fake_sender',
       ENABLE_ANONYMOUS_USERS: 'false',
-      ENABLE_PHONE_SIGNUP: 'true',
+      // Without an SMS service, phone sign-up accepts any number unchecked.
+      ENABLE_PHONE_SIGNUP: 'false',
       ENABLE_PHONE_AUTOCONFIRM: 'true',
       ...studioNameEnv(
         name,
