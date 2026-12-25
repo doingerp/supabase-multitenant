@@ -62,12 +62,12 @@ export default async function Home() {
         <section className="relative overflow-hidden border-b border-border">
           <div className="grid-bg pointer-events-none absolute inset-0 opacity-40" />
           <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-24 lg:grid-cols-[1.15fr_1fr] lg:items-center">
-            <div>
+            <div className="min-w-0">
               <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" />
                 Self-hosted · one stack per project
               </span>
-              <h1 className="mt-6 text-5xl font-semibold leading-[1.05] text-foreground sm:text-6xl">
+              <h1 className="mt-6 text-4xl font-semibold leading-[1.05] text-foreground sm:text-6xl">
                 Ship on Friday.
                 <br />
                 <span className="brand-gradient-text">Scale on Monday.</span>
@@ -94,7 +94,7 @@ export default async function Home() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-border bg-surface p-1 shadow-2xl shadow-black/10">
+            <div className="min-w-0 rounded-xl border border-border bg-surface p-1 shadow-2xl shadow-black/10">
               <div className="flex items-center gap-2 px-3 py-2">
                 <BrandMark className="h-4 w-4" />
                 <span className="text-xs text-muted-foreground">sql editor</span>
@@ -117,7 +117,7 @@ create policy "members read own org projects"
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-5 py-20">
+        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-20">
           <h2 className="text-2xl font-semibold text-foreground">Everything in one workspace</h2>
           <p className="mt-2 max-w-lg text-sm text-muted-foreground">
             Use the whole platform or just the pieces you need. Each one is a standalone product

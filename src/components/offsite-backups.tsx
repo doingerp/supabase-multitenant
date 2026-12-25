@@ -109,7 +109,7 @@ export function OffsiteBackups({ projects }: { projects: { id: string; name: str
   const value = (key: string) => form[key] ?? (key === 'secretAccessKey' ? '' : String(status?.[key as keyof Status] ?? ''))
 
   return (
-    <section aria-labelledby="offsite-title">
+    <section id="offsite" className="scroll-mt-28" aria-labelledby="offsite-title">
       <h2 id="offsite-title" className="text-lg font-semibold">Backups outside this server</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         If this server is lost, its own backups are lost with it. Connect a private S3-compatible bucket, such as Cloudflare R2,

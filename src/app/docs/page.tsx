@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { BrandLogo, BrandMark } from '@/components/brand'
+import { BrandMark } from '@/components/brand'
+import { SiteHeader } from '@/components/site-header'
 import { PRODUCT_NAME } from '@/lib/brand'
 
 export const metadata = {
@@ -19,6 +20,14 @@ const features = [
   { title: 'Modern Interface', desc: 'Dark, responsive design built with shadcn/ui.' },
 ]
 
+const steps = [
+  { title: 'Create an organization', desc: 'It groups your projects and the people who work on them.' },
+  { title: 'Create a project', desc: 'It gets its own database, sign-in, storage and edge functions. Wait until it is running.' },
+  { title: 'Connect your app', desc: 'Open the project, press Connect, and copy the project URL and the anon key into your app.' },
+  { title: 'Bring what you have', desc: 'Import a Supabase Cloud project under Backups, or connect a GitHub repository under GitHub.' },
+  { title: 'Before real users arrive', desc: 'Set the Site URL under Authentication, and turn on Row Level Security for every table.' },
+]
+
 const stack: Array<[string, string]> = [
   ['Frontend', 'Next.js 15 \u00b7 TypeScript \u00b7 Tailwind \u00b7 shadcn/ui'],
   ['Backend', 'Next.js API Routes \u00b7 Prisma ORM'],
@@ -30,20 +39,7 @@ const stack: Array<[string, string]> = [
 export default function DocsPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
-      {/* Nav */}
-      <header className="border-b">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <BrandLogo />
-          <nav className="flex items-center gap-4 text-sm">
-            <Link
-              href="/"
-              className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground hover:opacity-90"
-            >
-              Open App
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main>
         {/* Hero */}
@@ -62,6 +58,22 @@ export default function DocsPage() {
               Get Started
             </Link>
           </div>
+        </section>
+
+        {/* Getting started */}
+        <section id="getting-started" className="container mx-auto max-w-3xl scroll-mt-20 px-4 pb-4">
+          <h2 className="text-center text-2xl font-bold">Getting started</h2>
+          <ol className="mt-10 space-y-3">
+            {steps.map((step, index) => (
+              <li key={step.title} className="flex gap-4 rounded-lg border bg-card p-5">
+                <span className="font-mono text-sm text-brand">{index + 1}</span>
+                <div>
+                  <h3 className="font-semibold">{step.title}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">{step.desc}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </section>
 
         {/* Features */}

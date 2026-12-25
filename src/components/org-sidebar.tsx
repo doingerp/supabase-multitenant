@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { AdminLinks } from './admin-links'
 import { Boxes, Gauge, History, Settings, Users } from 'lucide-react'
 
 /**
@@ -22,19 +23,23 @@ export function OrgSidebar({
   orgId,
   active,
   permissions,
+  role,
 }: {
   orgId: string
   active: OrgSidebarKey
   /** When given, entries the role cannot open are not rendered at all. */
   permissions?: string[]
+  /** The account's own role; administrators of the panel also get the Admin links. */
+  role?: string
 }) {
   return (
-    <aside className="hidden w-56 shrink-0 border-r border-border bg-surface p-3 md:block">
-      <nav className="space-y-1">
+    <aside className="shrink-0 border-b border-border bg-surface md:w-56 md:border-b-0 md:border-r">
+      <div className="md:sticky md:top-[5.5rem] lg:top-12">
+      <nav aria-label="Organization" className="flex gap-1 overflow-x-auto p-2 md:flex-col md:p-3">
         {entries.map((entry) => {
           if (entry.permission && permissions && !permissions.includes(entry.permission)) return null
           const isActive = entry.key === active
-          const className = `flex items-center gap-2.5 rounded-md px-3 py-2 text-sm ${
+          const className = `flex items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-sm ${
             isActive
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -51,6 +56,8 @@ export function OrgSidebar({
           )
         })}
       </nav>
+      <AdminLinks role={role} />
+      </div>
     </aside>
   )
 }

@@ -32,11 +32,13 @@ export function OrgProjects({
   memberCount,
   initial,
   permissions,
+  role,
 }: {
   org: { id: string; name: string }
   memberCount: number
   initial: ProjectRow[]
   permissions: string[]
+  role: string
 }) {
   const router = useRouter()
   const [projects, setProjects] = useState<ProjectRow[]>(initial)
@@ -123,8 +125,8 @@ export function OrgProjects({
   }
 
   return (
-    <div className="flex">
-      <OrgSidebar orgId={org.id} active="projects" permissions={permissions} />
+    <div className="flex min-h-[calc(100vh-3rem)] flex-col md:flex-row">
+      <OrgSidebar orgId={org.id} active="projects" permissions={permissions} role={role} />
 
       <main className="flex-1 px-6 py-10">
         <h1 className="text-2xl font-semibold text-foreground">Projects</h1>

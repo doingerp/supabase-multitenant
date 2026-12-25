@@ -37,8 +37,8 @@ export default async function OrgAuditPage({
     return (
       <div className="min-h-screen bg-background">
         <AppTopbar crumbs={crumbs} user={user} />
-        <div className="flex">
-          <OrgSidebar orgId={org.id} active="audit" permissions={access.permissions} />
+        <div className="flex min-h-[calc(100vh-3rem)] flex-col md:flex-row">
+          <OrgSidebar orgId={org.id} active="audit" permissions={access.permissions} role={user.role} />
           <main className="flex-1 px-6 py-10 text-sm text-muted-foreground">
             Your role in this organization cannot view the audit log.
           </main>
@@ -64,8 +64,8 @@ export default async function OrgAuditPage({
   return (
     <div className="min-h-screen bg-background">
       <AppTopbar crumbs={crumbs} user={user} />
-      <div className="flex">
-        <OrgSidebar orgId={org.id} active="audit" permissions={access.permissions} />
+      <div className="flex min-h-[calc(100vh-3rem)] flex-col md:flex-row">
+        <OrgSidebar orgId={org.id} active="audit" permissions={access.permissions} role={user.role} />
         <main className="min-w-0 flex-1 px-6 py-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>

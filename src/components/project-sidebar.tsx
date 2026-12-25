@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 
 /**
- * The project sidebar: a rail of icons that opens over the page on hover or keyboard focus, with the
+ * The project sidebar: always open with every name, on a phone as a row, with the
  * order and grouping of Supabase Cloud's. Pages of the project's own Studio open in a new tab.
  */
 type Entry =
@@ -62,10 +62,10 @@ export function ProjectSidebar({
   ).filter((group) => group.length > 0)
 
   return (
-    <div className="shrink-0 md:w-[52px]">
+    <div className="shrink-0 md:w-56">
       <nav
         aria-label="Project"
-        className="group z-30 flex overflow-x-auto border-b border-border bg-surface md:fixed md:bottom-0 md:left-0 md:top-12 md:w-[52px] md:flex-col md:overflow-y-auto md:overflow-x-hidden md:border-b-0 md:border-r md:transition-[width] md:duration-150 md:focus-within:w-56 md:hover:w-56 md:hover:shadow-xl"
+        className="flex overflow-x-auto border-b border-border bg-surface md:sticky md:top-[5.5rem] md:h-[calc(100vh-5.5rem)] md:flex-col md:overflow-y-auto md:border-b-0 md:border-r lg:top-12 lg:h-[calc(100vh-3rem)]"
       >
         {groups.map((group, i) => (
           <ul
@@ -87,9 +87,7 @@ export function ProjectSidebar({
                     }`}
                   >
                     <e.icon className="h-5 w-5 shrink-0" strokeWidth={1.5} />
-                    <span className="transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
-                      {e.label}
-                    </span>
+                    {e.label}
                   </a>
                 </li>
               )

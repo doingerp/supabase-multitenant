@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation'
 
+import { AdminLinks } from '@/components/admin-links'
 import { AppTopbar } from '@/components/app-topbar'
 import { OffsiteBackups } from '@/components/offsite-backups'
 import { getSessionUser } from '@/lib/auth'
@@ -93,7 +94,13 @@ export default async function AdminPage() {
     <div className="min-h-screen bg-background">
       <AppTopbar crumbs={[{ label: 'System administration' }]} user={user} />
 
-      <main className="mx-auto max-w-6xl space-y-10 px-6 py-8">
+      <div className="flex min-h-[calc(100vh-3rem)] flex-col md:flex-row">
+      <aside className="shrink-0 border-b border-border bg-surface md:w-56 md:border-b-0 md:border-r">
+        <div className="md:sticky md:top-[5.5rem] lg:top-12">
+          <AdminLinks role={record.role} />
+        </div>
+      </aside>
+      <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 space-y-10 px-6 py-8">
         <section>
           <h1 className="text-xl font-semibold">Platform</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -112,10 +119,7 @@ export default async function AdminPage() {
           </div>
         </section>
 
-        {/* The bucket's key opens the data of every project, so only the owner of the panel sees it. */}
-        {record.role === 'owner' && <OffsiteBackups projects={projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug }))} />}
-
-        <section>
+        <section id="accounts" className="scroll-mt-28">
           <h2 className="text-lg font-semibold">Accounts</h2>
           <div className="mt-3 overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-sm">
@@ -156,7 +160,7 @@ export default async function AdminPage() {
           </div>
         </section>
 
-        <section>
+        <section id="organizations" className="scroll-mt-28">
           <h2 className="text-lg font-semibold">Organizations</h2>
           <div className="mt-3 overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-sm">
@@ -186,7 +190,7 @@ export default async function AdminPage() {
           </div>
         </section>
 
-        <section>
+        <section id="projects" className="scroll-mt-28">
           <h2 className="text-lg font-semibold">Projects</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             A project with no organization is listed as unattached — that state exists in the data and
@@ -228,7 +232,12 @@ export default async function AdminPage() {
             </table>
           </div>
         </section>
+
+        {/* The bucket's key opens the data of every project, so only the owner of the panel sees it.
+            Last on the page: it grows after loading, and would push the other parts away from their links. */}
+        {record.role === 'owner' && <OffsiteBackups projects={projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug }))} />}
       </main>
+      </div>
     </div>
   )
 }

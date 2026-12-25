@@ -46,8 +46,8 @@ export default async function OrgSettingsPage({ params }: { params: Promise<{ or
         ]}
         user={user}
       />
-      <div className="flex">
-        <OrgSidebar orgId={org.id} active="settings" permissions={access.permissions} />
+      <div className="flex min-h-[calc(100vh-3rem)] flex-col md:flex-row">
+        <OrgSidebar orgId={org.id} active="settings" permissions={access.permissions} role={user.role} />
         <main className="flex-1 px-6 py-10">
           <SettingsClient
             org={{ id: org.id, name: org.name, slug: org.slug }}

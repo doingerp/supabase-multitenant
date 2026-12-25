@@ -30,7 +30,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - The panel's name, logo and tab icon are MYAIWORKSUITE. The name is set in `src/lib/brand.ts`. Containers, folders
   and the database keep their technical names.
-- The home page no longer promises limits and features the panel does not have.
+- The home page no longer promises limits and features the panel does not have, and its menu works.
+- Menus no longer hide: the project menu always shows its names, the links of the account menu are in the top
+  bar, and administrators have the Admin links in the side menu. On a phone the organization menu is shown too.
 
 ### Added
 - A connected GitHub repository can deploy **only edge functions**, and leave the database alone.

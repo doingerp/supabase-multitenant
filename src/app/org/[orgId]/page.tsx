@@ -41,6 +41,7 @@ export default async function OrgPage({ params }: { params: Promise<{ orgId: str
       <OrgProjects
         org={{ id: org.id, name: org.name }}
         permissions={access.permissions}
+        role={user.role}
         // +1 for the owner, who is not a membership row.
         memberCount={org._count.members + 1}
         initial={org.projects.map((p) => ({
