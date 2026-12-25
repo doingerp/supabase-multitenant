@@ -38,6 +38,13 @@ services:
       SHARED_GATEWAY_BASIC_AUTH: ${SHARED_GATEWAY_BASIC_AUTH:?run ./setup.sh first}
       DATA_PATH: /data
       TRAEFIK_DYNAMIC_PATH: /data/traefik/dynamic
+      # Optional mail account for the panel and every project that has none of its own. Set them in .env.
+      PLATFORM_SMTP_HOST: ${PLATFORM_SMTP_HOST:-}
+      PLATFORM_SMTP_PORT: ${PLATFORM_SMTP_PORT:-}
+      PLATFORM_SMTP_USER: ${PLATFORM_SMTP_USER:-}
+      PLATFORM_SMTP_PASS: ${PLATFORM_SMTP_PASS:-}
+      PLATFORM_SMTP_FROM: ${PLATFORM_SMTP_FROM:-}
+      PLATFORM_SMTP_SENDER_NAME: ${PLATFORM_SMTP_SENDER_NAME:-}
     volumes:
       # The same path on both sides: the panel starts projects whose files Docker opens on the host.
       - /data:/data
