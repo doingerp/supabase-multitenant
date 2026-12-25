@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseCloudUrl, rewriteAddress, safeObjectPath } from '../src/lib/cloud-source'
+import { describeContent, parseCloudUrl, rewriteAddress, safeObjectPath } from '../src/lib/cloud-source'
 
 const REF = 'abcdefghijklmnopqrst'
 const HOST = 'aws-0-eu-central-1.pooler.supabase.com'
@@ -27,6 +27,13 @@ describe('the old address', () => {
       count: 2,
       sql: `'https://new.example.com/functions/v1/x' "https://new.example.com/functions/v1/y" https://other.supabase.co x${REF}.supabase.co ${REF}.supabase.com`,
     })
+  })
+})
+
+describe('what a project holds', () => {
+  it('is said in words, and nothing for an empty project', () => {
+    expect(describeContent({ tables: 0, functions: 0, users: 0, buckets: 0, jobs: 0 })).toBe('')
+    expect(describeContent({ tables: 2, functions: 0, users: 1, buckets: 1, jobs: 3 })).toBe('2 tables, 1 user, 1 bucket, 3 scheduled jobs')
   })
 })
 

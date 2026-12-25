@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Pencil, Plus, Search, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react'
 
 import { PERMISSION_CATALOG, hasPermission, permissionsByGroup, type Permission } from '@/lib/authz'
+import { confirmAction } from '@/components/ask-dialog'
 
 type Member = {
   id: string
@@ -151,7 +152,7 @@ export function TeamClient({
   }
 
   async function removeMember(member: Member) {
-    if (!confirm(`Remove ${member.email} from ${org.name}?`)) return
+    if (!(await confirmAction({ title: `Remove ${member.email}?`, description: `This person can no longer open the projects of ${org.name}.`, action: 'Remove', danger: true }))) return
     setBusy(member.id)
     setError(null)
     try {
@@ -257,7 +258,7 @@ export function TeamClient({
   }
 
   async function deleteRole(role: CustomRole) {
-    if (!confirm(`Delete the role "${role.name}"?`)) return
+    if (!(await confirmAction({ title: `Delete the role "${role.name}"?`, action: 'Delete role', danger: true }))) return
     setBusy(role.id)
     setError(null)
     try {

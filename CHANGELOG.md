@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Storage backups keep the type and cache setting of each file. Before, a restored image was served as an
   unknown file. Backups larger than 2 GiB no longer fail at the checksum.
 - An imported dump no longer counts as the daily backup of the project.
+- Deleting a project no longer claims that its backups are deleted: the files stay in `/data/backups`.
 - The AI Assistant no longer fails with `AI_InvalidToolInputError` when a smaller model leaves out how to show
   a SQL result.
 - Saving the Configure page no longer empties the key of the AI Assistant. A project that lost it gets it
@@ -25,7 +26,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edge functions and Studio can reach the project's own API at `SUPABASE_URL`; the gateway refused it.
 
 ### Added
-- **Import from Supabase Cloud** on the Backups page of an empty project: structure, and if wanted the rows,
+- Questions such as "Delete this project?" appear in the panel's own dialog instead of the browser's popup.
+- The Nginx deployment passes `PLATFORM_SMTP_*` from its `.env` to the panel, for one mail account for all projects.
+- **Import from Supabase Cloud** on the Backups page of a project (one that is not empty is replaced only after
+  a confirmation and a backup): structure, and if wanted the rows,
   users with their passwords, and files. It only reads from Cloud, fires no triggers while loading, points
   the old project's address to the new project, and brings scheduled jobs in switched off.
 - **Backups outside this server**: the panel's owner connects an S3-compatible bucket under System

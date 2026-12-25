@@ -15,7 +15,7 @@ import { TenantSqlError, cleanSqlError, ensureHistoryTable, runTenantSql, sqlLit
  */
 
 /** Supabase's own schemas: every project already has them. */
-const PLATFORM_SCHEMAS = [
+export const PLATFORM_SCHEMAS = [
   'auth', 'storage', 'realtime', '_realtime', 'extensions', 'graphql', 'graphql_public', 'vault', 'pgsodium',
   'pgsodium_masks', 'supabase_functions', 'supabase_migrations', 'pgbouncer', 'net', 'cron', 'information_schema',
   '_analytics', '_supavisor',
@@ -111,6 +111,13 @@ export async function cloneStructure(parent: string, branch: string, log: (line:
   )
 }
 
+/** The schemas that belong to the person, `public` included, and not to Supabase or an extension. */
+export const OWN_SCHEMAS = `select n.nspname as name from pg_namespace n
+        where n.nspname !~ '^pg_' and n.nspname not in (${quoted(PLATFORM_SCHEMAS)})
+          and not exists (select 1 from pg_depend d
+                           where d.classid = 'pg_namespace'::regclass and d.objid = n.oid and d.deptype = 'e')
+        order by 1`
+
 /** Copy the structure into `branch`, whose own `public` schema is replaced. Returns the schemas copied. */
 export async function copyStructure(
   source: StructureSource,
@@ -119,15 +126,7 @@ export async function copyStructure(
 ): Promise<string[]> {
   const rewrite = source.rewrite ?? ((sql: string) => sql)
 
-  const schemas = (
-    await source.json<{ name: string }>(
-      `select n.nspname as name from pg_namespace n
-        where n.nspname !~ '^pg_' and n.nspname not in (${quoted(PLATFORM_SCHEMAS)})
-          and not exists (select 1 from pg_depend d
-                           where d.classid = 'pg_namespace'::regclass and d.objid = n.oid and d.deptype = 'e')
-        order by 1`
-    )
-  ).map((s) => s.name)
+  const schemas = (await source.json<{ name: string }>(OWN_SCHEMAS)).map((s) => s.name)
   const schemaList = schemas.map((s) => sqlLiteral(s)).join(', ')
 
   // A fresh `public`, so its default privileges are the parent's and not this new project's.

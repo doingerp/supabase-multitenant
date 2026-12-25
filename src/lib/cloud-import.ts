@@ -5,16 +5,18 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
-import { dbContainerName, tenantDatabaseName } from '@/lib/backup'
-import { type CloudSource, rewriteAddress, safeObjectPath } from '@/lib/cloud-source'
+import { DEFAULT_SCHEMAS, createDatabaseBackup, createStorageBackup, dbContainerName, tenantDatabaseName } from '@/lib/backup'
+import { type CloudSource, describeContent, rewriteAddress, safeObjectPath } from '@/lib/cloud-source'
 import { prisma } from '@/lib/db'
 import { runWithStdin } from '@/lib/exec-stdin'
+import { AUTO_RLS_FUNCTION, AUTO_RLS_KEY, AUTO_RLS_SQL } from '@/lib/new-project-options'
 import { getProjectVolumesPath } from '@/lib/paths'
-import { type StructureSource, adminJson, adminSql, copyStructure } from '@/lib/tenant-clone'
+import { type StructureSource, OWN_SCHEMAS, adminJson, adminSql, copyStructure } from '@/lib/tenant-clone'
 import { cleanSqlError, sqlLiteral } from '@/lib/tenant-sql'
 
 /**
- * Import a Supabase Cloud project into an empty project here.
+ * Import a Supabase Cloud project into a project here. One that is not empty is replaced, but only when the
+ * person asked for that, and after a backup of it.
  *
  * The clients (psql, pg_dump) run in the new project's own database container, so they match its
  * Postgres. The Cloud side is only read, inside read-only transactions. Rows are loaded with
@@ -29,6 +31,8 @@ export interface ImportStep {
 }
 
 export interface ImportState {
+  /** The old content is gone, so starting again after a failure loses nothing more. */
+  cleared?: boolean
   status: 'running' | 'done' | 'failed'
   ref: string
   withData: boolean
@@ -41,6 +45,8 @@ export interface ImportState {
 }
 
 export interface ImportOptions {
+  /** Replace a project that is not empty. */
+  overwrite?: boolean
   source: CloudSource
   withData: boolean
   /** The Cloud project's service role key. With it, the uploaded files are copied. */
@@ -176,7 +182,8 @@ async function copyPlatformTable(slug: string, source: CloudSource, schema: stri
 // The import
 // ---------------------------------------------------------------------------
 
-export type StartResult = { ok: true; state: ImportState } | { ok: false; status: number; error: string }
+/** `content` is set when the project is not empty: the person may then ask to overwrite it. */
+export type StartResult = { ok: true; state: ImportState } | { ok: false; status: number; error: string; content?: string }
 
 interface Project {
   id: string
@@ -198,10 +205,20 @@ export async function startCloudImport(project: Project, options: ImportOptions)
     status: 'running', ref: options.source.ref, withData: options.withData, withFiles: Boolean(options.serviceKey),
     phase: 'Checking both projects', steps: [], error: null, startedAt: new Date().toISOString(), finishedAt: null,
   }
+  let backupFirst = false
   running.set(project.id, state)
   try {
     // Before anything is written, so these answers reach the person at once.
-    await check(project.slug, options.source, previous?.status === 'failed')
+    const content = await contentOf(project.slug)
+    // What a failed import left behind may go. If it failed before that, the content is still the person's.
+    const leftover = previous?.status === 'failed' && previous.cleared === true
+    if (content && !leftover && !options.overwrite) {
+      running.delete(project.id)
+      return { ok: false, status: 409, error: `This project is not empty: it has ${content}.`, content }
+    }
+    state.cleared = leftover
+    backupFirst = Boolean(content) && !leftover
+    await check(project.slug, options.source)
     if (options.serviceKey) await checkServiceKey(project.slug, options.source, options.serviceKey)
     await persist(project.id, state)
   } catch (error) {
@@ -209,7 +226,7 @@ export async function startCloudImport(project: Project, options: ImportOptions)
     return { ok: false, status: 400, error: error instanceof Error ? error.message : 'The check failed' }
   }
 
-  void importProject(project, options, apiUrl.value, state)
+  void importProject(project, options, apiUrl.value, state, backupFirst)
     .then(
       () => {
         state.status = 'done'
@@ -229,21 +246,28 @@ export async function startCloudImport(project: Project, options: ImportOptions)
   return { ok: true, state }
 }
 
-async function check(slug: string, source: CloudSource, retry: boolean): Promise<void> {
-  const [found] = await adminJson<{ tables: number; functions: number; users: number; objects: number; ready: boolean }>(
-    slug,
-    `select (select count(*) from pg_class where relnamespace = to_regnamespace('public') and relkind in ('r', 'p', 'v', 'm', 'f'))::int as tables,
-            (select count(*) from pg_proc p where p.pronamespace = to_regnamespace('public')
-               and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e'))::int as functions,
-            (select count(*) from auth.users)::int as users, (select count(*) from storage.buckets)::int as objects,
-            true as ready`
-  ).catch(() => {
+/** What is in the project, in words, or '' when it is empty. */
+async function contentOf(slug: string): Promise<string> {
+  try {
+    const [found] = await adminJson<{ tables: number; functions: number; users: number; buckets: number; cron: boolean }>(
+      slug,
+      `with own as (select to_regnamespace(quote_ident(name)) as oid from (${OWN_SCHEMAS}) s)
+       select (select count(*) from pg_class c where relnamespace in (select oid from own) and relkind in ('r', 'p', 'v', 'm', 'f')
+                 and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))::int as tables,
+              (select count(*) from pg_proc p where p.pronamespace in (select oid from own)
+                 and p.proname <> ${sqlLiteral(AUTO_RLS_FUNCTION)}
+                 and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'))::int as functions,
+              (select count(*) from auth.users)::int as users, (select count(*) from storage.buckets)::int as buckets,
+              to_regclass('cron.job') is not null as cron`
+    )
+    const [{ n: jobs }] = found.cron ? await adminJson<{ n: number }>(slug, 'select count(*)::int as n from cron.job') : [{ n: 0 }]
+    return describeContent({ ...found, jobs })
+  } catch {
     throw new Error('The database of this project is not ready. Deploy it, wait a minute and try again.')
-  })
-  if (!retry && (found.tables || found.functions || found.users || found.objects)) {
-    throw new Error('This project is not empty. An import replaces everything, so create a new project for it.')
   }
+}
 
+async function check(slug: string, source: CloudSource): Promise<void> {
   const wanted = await cloudJson<{ name: string }>(slug, source, 'select extname as name from pg_extension')
   const available = new Set((await adminJson<{ name: string }>(slug, 'select name from pg_available_extensions')).map((e) => e.name))
   const missing = wanted.map((e) => e.name).filter((name) => !available.has(name))
@@ -269,7 +293,20 @@ async function checkServiceKey(slug: string, source: CloudSource, key: string): 
   }
 }
 
-async function importProject(project: Project, options: ImportOptions, apiUrl: string, state: ImportState): Promise<void> {
+/** Where the Storage service keeps this project's files: one folder per bucket. */
+async function filesPath(project: Project): Promise<string> {
+  const row = await prisma.projectEnvVar.findFirst({ where: { projectId: project.id, key: 'GLOBAL_S3_BUCKET' }, select: { value: true } })
+  return path.join(getProjectVolumesPath(project.slug), 'storage', row?.value?.trim() || 'stub', project.slug)
+}
+
+/** The rows of the files are gone, so the files would only fill the disk. */
+async function clearFiles(project: Project): Promise<void> {
+  const base = await filesPath(project)
+  const buckets = await fs.readdir(base).catch(() => [])
+  for (const bucket of buckets) await fs.rm(path.join(base, bucket), { recursive: true, force: true })
+}
+
+async function importProject(project: Project, options: ImportOptions, apiUrl: string, state: ImportState, backupFirst: boolean): Promise<void> {
   const { slug } = project
   const { source, withData, serviceKey } = options
   const info = (text: string) => void state.steps.push({ text, level: 'info' })
@@ -286,7 +323,31 @@ async function importProject(project: Project, options: ImportOptions, apiUrl: s
     return result.sql
   }
 
-  // What a failed import left behind. A new project has nothing here, which `check` made sure of.
+  const ownSchemas = (await adminJson<{ name: string }>(slug, OWN_SCHEMAS)).map((s) => s.name)
+  if (backupFirst) {
+    await phase('Making a backup of this project')
+    try {
+      await createDatabaseBackup(project, { schemas: [...new Set([...DEFAULT_SCHEMAS, ...ownSchemas])], reason: 'overwrite' })
+      await createStorageBackup(project, { reason: 'overwrite' })
+    } catch (error) {
+      throw new Error(`The backup failed, so nothing was overwritten. ${error instanceof Error ? error.message : ''}`.trim())
+    }
+    info('A backup of the old content was made. It is in the list of backups.')
+  }
+
+  // From here on the old content goes: a new project has none, and otherwise it was agreed to.
+  state.cleared = true
+  await phase('Clearing this project')
+  const others = ownSchemas.filter((name) => name !== 'public')
+  if (others.length) {
+    await adminSql(
+      slug,
+      `set client_min_messages = warning;
+do $$ declare s text; begin
+  foreach s in array array[${others.map((name) => sqlLiteral(name)).join(', ')}] loop execute format('drop schema if exists %I cascade', s); end loop;
+end $$;`
+    )
+  }
   await adminSql(
     slug,
     `set client_min_messages = warning; set session_replication_role = replica;
@@ -296,6 +357,8 @@ do $$ begin
   if to_regclass('supabase_migrations.schema_migrations') is not null then truncate supabase_migrations.schema_migrations; end if;
 end $$;`
   )
+
+  await clearFiles(project)
 
   await phase('Copying the structure')
   const structure: StructureSource = {
@@ -336,6 +399,13 @@ end $$;`
   await compare(slug, source, schemaList, withData, info, warn)
   if (addresses) info(`The address of the old project was replaced in ${addresses} places`)
   await remarks(slug, source, schemaList, warn)
+
+  // The import replaced `public`, and with it the "Automatic RLS" this project was created with.
+  const autoRls = await prisma.projectEnvVar.findUnique({
+    where: { projectId_key: { projectId: project.id, key: AUTO_RLS_KEY } },
+    select: { value: true },
+  })
+  if (autoRls?.value === 'true') await adminSql(slug, AUTO_RLS_SQL)
 }
 
 async function importJobs(
@@ -393,8 +463,7 @@ async function copyFiles(
   if (total > disk.bavail * disk.bsize * 0.8) {
     throw new Error(`The files need ${Math.ceil(total / 1024 ** 3)} GB, and this server does not have enough free space`)
   }
-  const bucketRow = await prisma.projectEnvVar.findFirst({ where: { projectId: project.id, key: 'GLOBAL_S3_BUCKET' }, select: { value: true } })
-  const base = path.join(root, bucketRow?.value?.trim() || 'stub', slug)
+  const base = await filesPath(project)
 
   const failed: string[] = []
   let done = 0

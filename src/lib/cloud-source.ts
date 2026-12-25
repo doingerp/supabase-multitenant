@@ -54,3 +54,12 @@ export function safeObjectPath(bucket: string, name: string, version: string | n
   if (bucket.includes('/') || version?.includes('/')) return null
   return parts.join('/')
 }
+
+/** What makes a project "not empty", in words, or '' for an empty one. */
+export function describeContent(found: { tables: number; functions: number; users: number; buckets: number; jobs: number }): string {
+  const part = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : [])
+  return [
+    ...part(found.tables, 'table'), ...part(found.functions, 'function'), ...part(found.users, 'user'), ...part(found.buckets, 'bucket'),
+    ...part(found.jobs, 'scheduled job'),
+  ].join(', ')
+}

@@ -365,7 +365,7 @@ async function containerIsRunning(name: string): Promise<boolean> {
 
 export async function createDatabaseBackup(
   project: { id: string; slug: string },
-  options: { schemas?: string[]; reason?: 'deploy' } = {}
+  options: { schemas?: string[]; reason?: 'deploy' | 'overwrite' } = {}
 ): Promise<{ id: string; fileName: string; sizeBytes: number; sha256: string }> {
   const schemas = options.schemas ?? DEFAULT_SCHEMAS
   const at = new Date()
@@ -459,10 +459,10 @@ export async function createDatabaseBackup(
  * The storage volume is a host path bind-mounted into the storage container, so
  * it is archived directly — no exec into a container and no named volume needed.
  */
-export async function createStorageBackup(project: {
-  id: string
-  slug: string
-}): Promise<{ id: string; fileName: string; sizeBytes: number; sha256: string }> {
+export async function createStorageBackup(
+  project: { id: string; slug: string },
+  options: { reason?: 'overwrite' } = {}
+): Promise<{ id: string; fileName: string; sizeBytes: number; sha256: string }> {
   const at = new Date()
   const fileName = backupFileName(project.slug, 'storage', at)
   const dir = backupDirectory(project.slug)
@@ -483,6 +483,7 @@ export async function createStorageBackup(project: {
     data: {
       projectId: project.id,
       kind: 'storage',
+      reason: options.reason,
       status: 'running',
       fileName,
       filePath,

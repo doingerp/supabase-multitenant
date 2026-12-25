@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { confirmAction } from '@/components/ask-dialog'
 
 const FIELD = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-brand'
 const PRIMARY = 'rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground disabled:opacity-50'
@@ -154,8 +155,9 @@ export function OffsiteBackups({ projects }: { projects: { id: string; name: str
                     type="button"
                     className={PLAIN}
                     disabled={busy}
-                    onClick={() => {
-                      if (window.confirm('Stop copying backups to this bucket? The copies already there stay.')) void call('/api/system/offsite', 'DELETE').then(() => setForm({}))
+                    onClick={async () => {
+                      const sure = await confirmAction({ title: 'Stop copying backups to this bucket?', description: 'The copies already there stay.', action: 'Disconnect', danger: true })
+                      if (sure) void call('/api/system/offsite', 'DELETE').then(() => setForm({}))
                     }}
                   >
                     Disconnect

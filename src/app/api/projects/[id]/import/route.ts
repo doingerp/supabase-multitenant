@@ -8,7 +8,10 @@ interface RouteContext {
   params: Promise<{ id: string }>
 }
 
-/** Import a Supabase Cloud project into this one. It replaces the content, so it needs `backup:restore`. */
+/**
+ * Import a Supabase Cloud project into this one. It replaces the content, so it needs `backup:restore`, and
+ * for a project that is not empty also its name in `overwrite`.
+ */
 
 export async function GET(request: NextRequest, { params }: RouteContext) {
   const { id } = await params
@@ -35,9 +38,14 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const serviceKey = typeof body?.serviceKey === 'string' ? body.serviceKey.trim() : ''
     if (serviceKey && !/^[\w.-]+$/.test(serviceKey)) return NextResponse.json({ error: 'The service role key is not valid' }, { status: 400 })
 
+    if (body?.overwrite !== undefined && body.overwrite !== auth.project.name) {
+      return NextResponse.json({ error: 'Type the name of this project to overwrite it' }, { status: 400 })
+    }
+    const overwrite = body?.overwrite !== undefined
+
     const project = { id: auth.project.id, slug: auth.project.slug, status: auth.project.status }
-    const started = await startCloudImport(project, { source: parsed.source, withData, serviceKey: serviceKey || null })
-    if (!started.ok) return NextResponse.json({ error: started.error }, { status: started.status })
+    const started = await startCloudImport(project, { source: parsed.source, withData, serviceKey: serviceKey || null, overwrite })
+    if (!started.ok) return NextResponse.json({ error: started.error, content: started.content }, { status: started.status })
     await recordAudit({
       action: 'project.cloud_import',
       organizationId: auth.project.organizationId,
@@ -45,7 +53,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       actorEmail: auth.session.user.email,
       targetType: 'project',
       targetId: id,
-      metadata: { from: parsed.source.ref, withData, withFiles: Boolean(serviceKey) },
+      metadata: { from: parsed.source.ref, withData, withFiles: Boolean(serviceKey), overwrite },
     })
     return NextResponse.json({ import: started.state }, { status: 202 })
   } catch (error) {

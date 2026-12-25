@@ -98,7 +98,7 @@ that needs `overwrite` once the project has data.
 
 ## Import from Supabase Cloud
 
-On the **Backups** page of a new, empty project. Paste the *Session pooler* connection string (Supabase
+On the **Backups** page of a project, best a new one. Paste the *Session pooler* connection string (Supabase
 dashboard → Connect; port 5432). The panel only reads from Cloud, and stores neither the password nor the key.
 
 | Copied | Not copied |
@@ -112,6 +112,11 @@ dashboard → Connect; port 5432). The panel only reads from Cloud, and stores n
 `<ref>.supabase.co` inside database functions, triggers and jobs becomes the new project's address. Addresses
 stored in rows are not changed. While rows load, triggers are off, so nothing is sent to anybody. At the end
 the rows of every table are counted on both sides, and differences are listed.
+
+A project that is not empty is only replaced after you type its name. The panel first makes a backup of its
+database and files, and stops if that fails. Then its tables, users, buckets, files and scheduled jobs are deleted.
+Edge functions and settings stay. Scheduled jobs are not in the backup. To see the old content again, restore the
+backup into a new project.
 
 A failed import can be started again; it then replaces what the failed one left behind.
 

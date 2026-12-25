@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { confirmAction } from '@/components/ask-dialog'
 
 interface Branch {
   id: string
@@ -116,7 +117,7 @@ export function ProjectBranches({ projectId }: { projectId: string }) {
   }
 
   async function remove(branch: Branch) {
-    if (!window.confirm(`Delete the branch "${branch.name}" with its database? This cannot be undone.`)) return
+    if (!(await confirmAction({ title: `Delete the branch "${branch.name}"?`, description: 'Its database is deleted too. This cannot be undone.', action: 'Delete branch', danger: true }))) return
     await send(`delete:${branch.id}`, `${base}/${branch.id}`, 'DELETE')
   }
 

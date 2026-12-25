@@ -16,7 +16,9 @@ export interface SecurityOptions {
 export const SECURITY_PENDING_KEY = 'SBMT_SECURITY_PENDING'
 const DATA_API_KEY = 'SBMT_DATA_API'
 const EXPOSE_KEY = 'SBMT_EXPOSE_NEW_TABLES'
-const AUTO_RLS_KEY = 'SBMT_AUTO_RLS'
+export const AUTO_RLS_KEY = 'SBMT_AUTO_RLS'
+/** The function that "Automatic RLS" adds, so a new project with it still counts as empty. */
+export const AUTO_RLS_FUNCTION = 'rls_auto_enable'
 
 export const DEFAULT_API_SCHEMAS = 'public,storage,graphql_public'
 /** PostgREST needs at least one schema; an empty one of its own exposes nothing. */
@@ -61,7 +63,7 @@ const defaultPrivileges = (verb: 'grant' | 'revoke') =>
     )
     .join('\n')
 
-const AUTO_RLS_SQL = `create or replace function public.rls_auto_enable()
+export const AUTO_RLS_SQL = `create or replace function public.rls_auto_enable()
 returns event_trigger
 language plpgsql
 security definer

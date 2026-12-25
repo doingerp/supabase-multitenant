@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { confirmAction } from '@/components/ask-dialog'
 
 interface Connection {
   repository: string
@@ -110,7 +111,7 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
   }
 
   async function disconnect() {
-    if (!window.confirm('Disconnect the repository? Pushes stop deploying. What is live stays live.')) return
+    if (!(await confirmAction({ title: 'Disconnect the repository?', description: 'Pushes stop deploying. What is live stays live.', action: 'Disconnect', danger: true }))) return
     if (!(await send('disconnect', '', 'DELETE'))) return
     setSecret(null)
     setPlan(null)
@@ -130,8 +131,8 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
 
   async function markApplied() {
     if (!plan) return
-    const question = `Mark ${plan.migrations.length} migration(s) as already applied? They will never run on this database.`
-    if (!window.confirm(question)) return
+    const title = `Mark ${plan.migrations.length} migration(s) as already applied?`
+    if (!(await confirmAction({ title, description: 'They will never run on this database.', action: 'Mark as applied' }))) return
     if (await send('baseline', '/baseline', 'POST', { commitSha: plan.commitSha })) await check()
   }
 

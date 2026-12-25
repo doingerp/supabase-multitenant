@@ -911,6 +911,7 @@ export async function deleteProject(projectId: string): Promise<{ success: boole
 
       // Its AI provider key is not tied to the project row, so nothing else would remove it.
       await prisma.panelSettings.deleteMany({ where: { key: { startsWith: `ai:${projectId}:` } } })
+      await prisma.panelSettings.deleteMany({ where: { key: `import:${projectId}` } })
 
       // Delete the project itself
       await prisma.project.delete({

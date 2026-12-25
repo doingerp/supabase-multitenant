@@ -5,6 +5,7 @@ import { ArrowLeft, Copy, FileCode2, Plus, Search, X, Zap } from 'lucide-react'
 
 import { filesText } from '@/lib/function-text'
 import { lineDiff, type DiffLine } from '@/lib/line-diff'
+import { ask, confirmAction } from '@/components/ask-dialog'
 
 interface Fn {
   name: string
@@ -125,8 +126,8 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
     setTab('code')
   }
 
-  function back() {
-    if (changed && !window.confirm('Leave without deploying your changes?')) return
+  async function back() {
+    if (changed && !(await confirmAction({ title: 'Leave without deploying?', description: 'Your changes to this function are lost.', action: 'Leave', danger: true }))) return
     setOpen(null)
     setError(null)
     setNotice(null)
@@ -182,7 +183,7 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
   const restore = (version: number) =>
     run(async () => {
       if (!open) return
-      if (!window.confirm(`Put version ${version} of "${open.name}" live? The current code stays in the history.`)) return
+      if (!(await confirmAction({ title: `Put version ${version} of "${open.name}" live?`, description: 'The current code stays in the history.', action: 'Restore version' }))) return
       const j = await request(`${base}/${open.name}/versions/${version}/restore`, { method: 'POST' })
       if (!j) return
       await show(open.name, false, true)
@@ -192,7 +193,7 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
   const remove = () =>
     run(async () => {
       if (!open) return
-      if (!window.confirm(`Delete function "${open.name}"? It stops answering immediately. Its versions are kept.`)) return
+      if (!(await confirmAction({ title: `Delete the function "${open.name}"?`, description: 'It stops answering immediately. Its versions are kept.', action: 'Delete function', danger: true }))) return
       if (!(await request(`${base}/${open.name}`, { method: 'DELETE' }))) return
       setOpen(null)
       await load()
@@ -208,8 +209,8 @@ export function ProjectFunctions({ projectId, apiUrl }: { projectId: string; api
     setCompare({ version, lines: lineDiff(old, open.live ? filesText(open.live) : old) })
   }
 
-  function addFile() {
-    const name = window.prompt('File name, for example lib/helper.ts, deno.json or ../_shared/cors.ts')?.trim()
+  async function addFile() {
+    const name = await ask({ title: 'Add a file', action: 'Add file', input: { label: 'File name, for example lib/helper.ts, deno.json or ../_shared/cors.ts', placeholder: 'lib/helper.ts' } })
     if (!name) return
     if (!Object.hasOwn(files, name)) setFiles({ ...files, [name]: '' })
     setFile(name)
