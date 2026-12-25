@@ -1,3 +1,4 @@
+import { savedAiEnv } from './ai-settings'
 import { ensureJwtRouter } from './function-jwt'
 import { promises as fs } from 'fs'
 import * as path from 'path'
@@ -40,6 +41,7 @@ import {
 import {
   FUNCTIONS_ENV_FILE,
   ensureFunctionsEnvFile,
+  ensureDatabaseWorkers,
   ensureStudioAiEnv,
   namespaceContainerNames,
 } from './compose'
@@ -278,6 +280,7 @@ export async function createProject(
     // The studio service must be able to read its AI provider from the environment, or the
     // panel's AI settings would be written to .env and never reach the container.
     dockerComposeContent = ensureStudioAiEnv(dockerComposeContent)
+    dockerComposeContent = ensureDatabaseWorkers(dockerComposeContent)
 
     // Update the compose project name to be unique
     dockerComposeContent = dockerComposeContent.replace(
@@ -580,6 +583,19 @@ export async function deployProject(projectId: string) {
     await assertMayStart(project)
 
     const projectDir = path.join(getProjectsBasePath(), project.slug, 'docker')
+
+    // Projects made before this was set could not use scheduled jobs or web calls from SQL.
+    const composeFile = path.join(projectDir, 'docker-compose.yml')
+    const compose = await fs.readFile(composeFile, 'utf8')
+    const wired = ensureDatabaseWorkers(compose)
+    if (wired !== compose) await fs.writeFile(composeFile, wired)
+
+    // Puts back an AI key that an earlier save of the Configure page had emptied.
+    const aiEnv = await savedAiEnv(project.id)
+    if (aiEnv) {
+      const restored = await updateProjectEnvVars(project.id, aiEnv)
+      if (!restored.success) console.warn(`Project ${project.slug}: could not restore the AI settings: ${restored.error}`)
+    }
 
     // A project still on the fake mailer picks up the platform's real SMTP on redeploy.
     try {
@@ -892,6 +908,9 @@ export async function deleteProject(projectId: string): Promise<{ success: boole
       await prisma.projectEnvVar.deleteMany({
         where: { projectId },
       })
+
+      // Its AI provider key is not tied to the project row, so nothing else would remove it.
+      await prisma.panelSettings.deleteMany({ where: { key: { startsWith: `ai:${projectId}:` } } })
 
       // Delete the project itself
       await prisma.project.delete({

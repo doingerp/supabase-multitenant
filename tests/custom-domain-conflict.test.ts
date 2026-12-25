@@ -40,6 +40,7 @@ describe('a duplicate that is already stored', () => {
     const env = { GATEWAY_SLOT: '0', ANON_KEY: 'a', SERVICE_ROLE_KEY: 's' }
     const own = 'shop.example.com'
     expect(tenantInputsFromProjects([{ slug: base.slug, env, domain: own }], 'example.com').tenants[0].customDomains).toEqual([])
+    expect(tenantInputsFromProjects([{ slug: base.slug, env, domain: null }], 'example.com').tenants[0].internalHost).toBe(`${base.slug}-gw`)
     expect(tenantInputsFromProjects([{ slug: base.slug, env, domain: 'api.shop.io' }], 'example.com').tenants[0].customDomains).toEqual(['api.shop.io'])
     const router = (api: string, studio: string) =>
       buildTenantRouterConfig({ slug: base.slug, baseDomain: 'example.com', publishedPort: 11130, customApiDomain: api, customStudioDomain: studio })

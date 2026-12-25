@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FUNCTIONS_ENV_FILE,
   UnnamespacedContainerError,
+  ensureDatabaseWorkers,
   ensureFunctionsEnvFile,
   findUnnamespacedContainerNames,
   isNamespacedContainerName,
@@ -216,5 +217,27 @@ describe('helpers', () => {
   it('does not confuse a similar slug prefix with a match', () => {
     // `proj-a-1-extra` must not count as scoped to `proj-a-12`
     expect(isNamespacedContainerName('proj-a-12-db', 'proj-a-1')).toBe(false)
+  })
+})
+
+describe('ensureDatabaseWorkers', () => {
+  const DB = `  db:
+    command:
+      [
+        "postgres",
+        "-c",
+        "config_file=/etc/postgresql/postgresql.conf",
+        "-c",
+        "log_min_messages=fatal" # quiet
+      ]
+`
+
+  it('points pg_cron and pg_net at the project database, once', () => {
+    const wired = ensureDatabaseWorkers(DB)
+    expect(wired).toContain(
+      `postgresql.conf",\n        "-c",\n        "cron.database_name=\${POSTGRES_DB}",\n        "-c",\n        "pg_net.database_name=\${POSTGRES_DB}",\n        "-c",\n        "log_min`
+    )
+    expect(ensureDatabaseWorkers(wired)).toBe(wired)
+    expect(ensureDatabaseWorkers('services: {}')).toBe('services: {}')
   })
 })

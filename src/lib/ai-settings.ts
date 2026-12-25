@@ -147,6 +147,19 @@ export async function saveAiSettings(
   }
 }
 
+/**
+ * The variables Studio needs for the saved AI provider, or null when none is saved.
+ *
+ * The Configure page sends every variable it loaded, so it wrote back the empty key it had loaded
+ * before the provider was saved, and the assistant stopped working. The saved provider wins.
+ */
+export async function savedAiEnv(projectId: string): Promise<Record<string, string> | null> {
+  const settings = await readAiSettings(projectId)
+  if (!toView(settings).configured || !settings.token) return null
+  const env = studioAiEnv(settings, proxyBaseUrlFor(projectId))
+  return { OPENAI_API_KEY: env.OPENAI_API_KEY, ...(env.OPENAI_BASE_URL ? { OPENAI_BASE_URL: env.OPENAI_BASE_URL } : {}) }
+}
+
 /** Turn the assistant off and restore the panel's default environment for the project. */
 export async function clearAiSettings(projectId: string): Promise<SaveResult> {
   await prisma.panelSettings.deleteMany({ where: { key: { startsWith: `ai:${projectId}:` } } })

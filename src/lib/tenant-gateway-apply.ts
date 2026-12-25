@@ -129,6 +129,8 @@ export function tenantInputsFromProjects(
       slug: project.slug,
       host,
       port: tenantSlot(slot).listenerPort,
+      // What the project's own functions and Studio call (SUPABASE_URL); see slimProjectCompose.
+      internalHost: tenantNetworkAlias(project.slug, 'gw'),
       // Envoy rejects the whole listener when a host is listed twice.
       customDomains: project.domain && project.domain !== host ? [project.domain] : [],
       secrets: { anonKey, serviceRoleKey, publicUrl: `https://${host}` },

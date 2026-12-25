@@ -311,6 +311,30 @@ export function restrictVirtualHostDomains(
 }
 
 /**
+ * Tell a proxy in front of the gateway not to store or hold back this tenant's answers.
+ *
+ * Some Nginx setups (aaPanel's default) cache every response that has a max-age, without looking at
+ * who asked. Storage sends one, so a private file downloaded by its owner was then served to anyone.
+ * Nginx obeys these two headers and removes them. The browser's own caching is not affected.
+ */
+export function forbidProxyStorage(fragment: string): string {
+  const headers = [
+    ['X-Accel-Expires', '0'],
+    ['X-Accel-Buffering', 'no'],
+  ]
+  return fragment.replace(/^([ \t]*)domains:/gm, (line, indent: string) =>
+    [
+      `${indent}response_headers_to_add:`,
+      ...headers.flatMap(([key, value]) => [
+        `${indent}  - header: { key: ${key}, value: '${value}' }`,
+        `${indent}    append_action: OVERWRITE_IF_EXISTS_OR_ADD`,
+      ]),
+      line,
+    ].join('\n')
+  )
+}
+
+/**
  * Every bare `*` domain left in a listener fragment, block or flow style.
  *
  * Must be empty for a shared listener: one surviving wildcard means every tenant's listener
@@ -560,6 +584,8 @@ export function buildSharedListener(
       ...(tenant.customDomains ?? []),
     ]
     fragment = restrictVirtualHostDomains(fragment, tenant.host, extraDomains)
+
+    fragment = forbidProxyStorage(fragment)
 
     const wildcards = findWildcardDomains(fragment)
     if (wildcards.length > 0) {

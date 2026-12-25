@@ -17,6 +17,8 @@ import {
   findUnresolvedPlaceholders,
   findWildcardDomains,
   namespaceClusterRefs,
+  buildSharedListener,
+  forbidProxyStorage,
   restrictVirtualHostDomains,
   retargetListener,
   substituteTenantSecrets,
@@ -167,6 +169,12 @@ describe('the landmine: a wildcard domain must never survive into a shared liste
     expect(() => restrictVirtualHostDomains(LDS_FRAGMENT, '*.example.com')).toThrow(
       GatewayIsolationError
     )
+  })
+
+  it('stops a proxy in front from storing or holding back answers', () => {
+    const out = forbidProxyStorage(LDS_FRAGMENT)
+    expect(out).toMatch(/^( +)response_headers_to_add:\n\1  - header: \{ key: X-Accel-Expires, value: '0' \}\n[^\n]+\n[^\n]+Buffering, value: 'no' \}\n[^\n]+\n\1domains:/m)
+    expect(buildSharedListener(TENANTS, LDS_FRAGMENT).lds.match(/X-Accel-Expires/g)).toHaveLength(TENANTS.length)
   })
 
   it('handles flow-style domains rather than assuming the block form', () => {

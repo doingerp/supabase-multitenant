@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { savedAiEnv } from '@/lib/ai-settings'
 import { updateProjectEnvVars } from '@/lib/project'
 import { prisma } from '@/lib/db'
 import { recordAudit, requireProjectPermission } from '@/lib/access'
@@ -57,7 +58,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
 
     // The editor sends the full set it loaded, so a missing key is a deliberate removal.
-    const result = await updateProjectEnvVars(id, envVars, { removeMissing: true })
+    const all = { ...envVars, ...(await savedAiEnv(id)) }
+    const result = await updateProjectEnvVars(id, all, { removeMissing: true })
 
     if (!result.success) {
       return NextResponse.json(

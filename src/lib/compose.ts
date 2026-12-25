@@ -129,6 +129,28 @@ export function ensureFunctionsEnvFile(composeContent: string): string {
 }
 
 /**
+ * Point the database's background workers at the project's database.
+ *
+ * `pg_cron` and `pg_net` each work in one database, `postgres` unless told otherwise, and a
+ * project's data is in `POSTGRES_DB`. Without this, `create extension pg_cron` is refused there and
+ * `net.http_post` queues requests nobody sends. Command-line settings win over the image's files.
+ */
+export function ensureDatabaseWorkers(composeContent: string): string {
+  if (composeContent.includes('cron.database_name=')) return composeContent
+  return composeContent.replace(
+    /^([ \t]*)"config_file=\/etc\/postgresql\/postgresql\.conf",[ \t]*$/m,
+    (line, indent: string) =>
+      [
+        line,
+        ...['cron.database_name', 'pg_net.database_name'].flatMap((name) => [
+          `${indent}"-c",`,
+          `${indent}"${name}=\${POSTGRES_DB}",`,
+        ]),
+      ].join('\n')
+  )
+}
+
+/**
  * Make the `studio` service take its AI provider from the environment.
  *
  * The assistant reads `OPENAI_API_KEY` and `OPENAI_BASE_URL` and nothing else, so a project whose

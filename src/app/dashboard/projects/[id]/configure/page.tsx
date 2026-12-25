@@ -1007,16 +1007,6 @@ export default function ConfigureProjectPage({ params }: ConfigureProjectPagePro
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="openai_api_key">OpenAI API Key (Optional)</Label>
-                    <Input
-                      id="openai_api_key"
-                      type="password"
-                      placeholder="For SQL Editor Assistant"
-                      value={envVars.OPENAI_API_KEY}
-                      onChange={createInputHandler('OPENAI_API_KEY')}
-                    />
-                  </div>
-                  <div className="space-y-2">
                     <Label htmlFor="kong_http_port">Kong HTTP Port</Label>
                     <Input
                       id="kong_http_port"
