@@ -21,7 +21,14 @@ Open the project, then **GitHub**. You need permission to edit the project, depl
 4. **Check repository** shows what would run. **Deploy this commit** runs it. Pushes deploy by
    themselves only after this first deploy succeeds.
 
-If the database already has the repository's changes, choose **mark them as applied** before the first
+Choose what a deploy brings:
+
+- **Migrations and edge functions**, or
+- **Only edge functions**: the database is never touched. Good for a project that already has its tables, such as
+  one imported from Supabase Cloud. When you turn migrations on later, pushes wait until you have checked the
+  repository and run the next deploy yourself.
+
+If you do want migrations, and the database already has the repository's changes, choose **mark them as applied** before the first
 deploy, or the migrations will fail because their tables exist.
 
 GitHub must be able to reach the panel over HTTPS, and the panel must reach `github.com` on port 22.
@@ -31,7 +38,8 @@ GitHub must be able to reach the panel over HTTPS, and the panel must reach `git
 1. Reads the newest commit of the branch and checks every file. A problem stops it here.
 2. Takes a database backup if there are new migrations. The newest 7 of these are kept, apart from
    the scheduled ones.
-3. Runs the new migrations in order, each in its own transaction. A failed one is rolled back and stops
+3. Runs the new migrations in order, each in its own transaction. Files with the same number run in the order of
+   their names; the second is recorded in the history as `<number>_<name>`. A failed one is rolled back and stops
    the deploy. Migrations before it stay applied.
 4. Deploys the functions. Each change is a version you can restore, marked with its commit.
 

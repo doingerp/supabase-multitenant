@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { recordAudit } from '@/lib/access'
-import { githubFailure, loadRepository, requireGithubAccess, reviewedCommit } from '@/lib/github-access'
+import { githubFailure, loadRepository, requireGithubAccess, reviewedDeploy } from '@/lib/github-access'
 import { markMigrationsApplied } from '@/lib/github-deploy'
 
 /** POST { commitSha }: record the commit's new migrations as applied, without running them. */
@@ -10,7 +10,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const auth = await requireGithubAccess(request, id)
   if ('response' in auth) return auth.response
   try {
-    const versions = await markMigrationsApplied(auth.project, await loadRepository(id), await reviewedCommit(request))
+    const versions = await markMigrationsApplied(auth.project, await loadRepository(id), (await reviewedDeploy(request)).commitSha)
     await recordAudit({
       action: 'project.github.baseline',
       organizationId: auth.project.organizationId,

@@ -273,12 +273,18 @@ export async function readSupabaseFolder(dir: string): Promise<RepositoryContent
       continue
     }
     const [, version, name] = match
-    const twin = content.migrations.find((m) => m.version === version)
-    if (twin) throw new GithubError(`Two migrations have version ${version}: ${twin.file} and ${entry.name}`)
     const sql = await readText(path.join(dir, 'migrations', entry.name), `migrations/${entry.name}`)
     content.migrations.push({ version, name, file: entry.name, sql })
   }
-  content.migrations.sort((a, b) => (BigInt(a.version) < BigInt(b.version) ? -1 : 1))
+  // Files with the same number run in the order of their names.
+  content.migrations.sort((a, b) =>
+    a.version === b.version ? (a.file < b.file ? -1 : 1) : BigInt(a.version) < BigInt(b.version) ? -1 : 1
+  )
+  const twins = new Map<string, string[]>()
+  for (const m of content.migrations) twins.set(m.version, [...(twins.get(m.version) ?? []), m.file])
+  for (const files of twins.values()) {
+    if (files.length > 1) content.notes.push(`Same migration number, so they run in this order: ${files.join(', ')}`)
+  }
 
   const root = path.join(dir, 'functions')
   const folders = (await entries(root)).filter((e) => e.isDirectory() && !e.name.startsWith('.'))
@@ -325,10 +331,44 @@ export async function readSupabaseFolder(dir: string): Promise<RepositoryContent
   return content
 }
 
-/** Migrations not in the project's history yet, oldest first. */
-export function pendingMigrations(all: Migration[], applied: string[]): { pending: Migration[]; late: Migration[] } {
-  const done = new Set(applied)
-  const pending = all.filter((m) => !done.has(m.version))
-  const newest = applied.filter((v) => /^\d+$/.test(v)).reduce((max, v) => (BigInt(v) > max ? BigInt(v) : max), BigInt(0))
-  return { pending, late: pending.filter((m) => BigInt(m.version) < newest) }
+/**
+ * Migrations not in the project's history yet, in the order they run.
+ *
+ * The history holds one row per number, but people do give two files the same number. The first one that
+ * runs is recorded under the number, as the Supabase CLI does, and every other one as `<number>_<name>`.
+ * `version` in the result is what to record.
+ */
+export function pendingMigrations(
+  all: Migration[],
+  applied: { version: string; name?: string | null }[]
+): { pending: Migration[]; late: Migration[] } {
+  const history = new Map(applied.map((m) => [m.version, m.name ?? '']))
+  const groups = new Map<string, Migration[]>()
+  for (const m of all) groups.set(m.version, [...(groups.get(m.version) ?? []), m])
+
+  const pending: Migration[] = []
+  for (const [version, files] of groups) {
+    const own = (m: Migration) => `${version}_${m.name}`
+    if (files.length === 1) {
+      if (!history.has(version) && !history.has(own(files[0]))) pending.push(files[0])
+      continue
+    }
+    const recorded = history.get(version)
+    if (recorded !== undefined && !files.some((m) => m.name === recorded)) {
+      throw new GithubError(
+        `Migration ${version} was already applied under the name "${recorded}", but the files with this number are ` +
+          `${files.map((m) => m.file).join(' and ')}. It is not clear which one ran: give the file that ran its old name again`
+      )
+    }
+    let free = recorded === undefined
+    for (const m of files) {
+      if (m.name === recorded || history.has(own(m))) continue
+      pending.push(free ? m : { ...m, version: own(m) })
+      free = false
+    }
+  }
+
+  const number = (version: string) => BigInt(/^\d+/.exec(version)?.[0] ?? 0)
+  const newest = applied.reduce((max, m) => (number(m.version) > max ? number(m.version) : max), BigInt(0))
+  return { pending, late: pending.filter((m) => number(m.version) < newest) }
 }

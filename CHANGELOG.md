@@ -15,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Storage backups keep the type and cache setting of each file. Before, a restored image was served as an
   unknown file. Backups larger than 2 GiB no longer fail at the checksum.
+- A repository with two migrations of the same number no longer stops the GitHub deploy: they run in the order
+  of their file names, each once.
 - An imported dump no longer counts as the daily backup of the project.
 - Deleting a project no longer claims that its backups are deleted: the files stay in `/data/backups`.
 - The AI Assistant no longer fails with `AI_InvalidToolInputError` when a smaller model leaves out how to show
@@ -26,6 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edge functions and Studio can reach the project's own API at `SUPABASE_URL`; the gateway refused it.
 
 ### Added
+- A connected GitHub repository can deploy **only edge functions**, and leave the database alone.
 - Questions such as "Delete this project?" appear in the panel's own dialog instead of the browser's popup.
 - The Nginx deployment passes `PLATFORM_SMTP_*` from its `.env` to the panel, for one mail account for all projects.
 - **Import from Supabase Cloud** on the Backups page of a project (one that is not empty is replaced only after

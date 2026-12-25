@@ -367,6 +367,8 @@ model ProjectRepository {
   webhookSecret String
   // Pushes deploy only after a person has reviewed and run the first deploy.
   active        Boolean   @default(false)
+  // Off: a deploy only brings edge functions, and the database is never touched.
+  runMigrations Boolean   @default(true)
   // Make a branch for every pull request into `branch`, and remove it when that closes.
   prBranches    Boolean   @default(false)
   createdAt     DateTime  @default(now())

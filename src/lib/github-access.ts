@@ -37,10 +37,10 @@ export function githubFailure(error: unknown): NextResponse {
   return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
 }
 
-/** The commit a person reviewed. */
-export async function reviewedCommit(request: NextRequest): Promise<string> {
+/** The commit a person reviewed, and whether they reviewed it with migrations. */
+export async function reviewedDeploy(request: NextRequest): Promise<{ commitSha: string; runMigrations?: boolean }> {
   const body = await request.json().catch(() => null)
   const sha = body?.commitSha
   if (typeof sha !== 'string' || !/^[0-9a-f]{40,64}$/.test(sha)) throw new GithubError('commitSha is required')
-  return sha
+  return { commitSha: sha, ...(typeof body.runMigrations === 'boolean' ? { runMigrations: body.runMigrations } : {}) }
 }

@@ -34,6 +34,8 @@ const MAX_DEPLOYMENTS = 50
 export interface DeployPlan {
   commitSha: string
   commitMessage: string
+  /** Off: only edge functions are deployed, and `migrations` is empty. */
+  runMigrations: boolean
   migrations: { version: string; name: string; file: string; late: boolean }[]
   functions: { name: string; change: 'new' | 'changed' | 'same'; verifyJwt: boolean }[]
   notes: string[]
@@ -56,14 +58,21 @@ async function functionPlan(project: Project, { name, files, verifyJwt }: Reposi
 /** What a deployment of the newest commit would do. Changes nothing. */
 export async function planDeployment(project: Project, repo: ProjectRepository): Promise<DeployPlan> {
   const checkout = await readRepository(repo)
-  const applied = (await listTenantMigrations(project.slug)).map((m) => m.version)
-  const { pending, late } = pendingMigrations(checkout.content.migrations, applied)
+  const applied = await listTenantMigrations(project.slug)
+  const { pending, late } = pendingMigrations(repo.runMigrations ? checkout.content.migrations : [], applied)
+  // A database copied from elsewhere often has the same migrations under the numbers of that place.
+  const names = new Set(applied.map((m) => m.name))
+  const known = pending.filter((m) => names.has(m.name)).length
+  const copied = known
+    ? [`${known} of these migrations were already applied here under another number. If this database is a copy, mark them as applied before you deploy.`]
+    : []
   return {
     commitSha: checkout.commitSha,
     commitMessage: checkout.commitMessage,
+    runMigrations: repo.runMigrations,
     migrations: pending.map((m) => ({ version: m.version, name: m.name, file: m.file, late: late.includes(m) })),
     functions: await Promise.all(checkout.content.functions.map((fn) => functionPlan(project, fn))),
-    notes: checkout.content.notes,
+    notes: [...copied, ...checkout.content.notes],
   }
 }
 
@@ -75,7 +84,7 @@ export async function markMigrationsApplied(
 ): Promise<string[]> {
   const checkout = await readRepository(repo)
   if (checkout.commitSha !== commitSha) throw new GithubError(MOVED, 409)
-  const applied = (await listTenantMigrations(project.slug)).map((m) => m.version)
+  const applied = await listTenantMigrations(project.slug)
   const { pending } = pendingMigrations(checkout.content.migrations, applied)
   await recordTenantMigrations(project.slug, pending)
   return pending.map((m) => m.version)
@@ -213,6 +222,7 @@ async function runDeployment(id: string): Promise<void> {
       })
       await deployCheckout(project, checkout, actor, log, {
         disposable: branch !== null,
+        runMigrations: repo.runMigrations,
         seed: branch && !branch.seeded ? checkout.content.seed : null,
       })
       if (branch) await prisma.projectBranch.updateMany({ where: { id: branch.id }, data: { seeded: true } })
@@ -264,13 +274,14 @@ async function deployCheckout(
   { commitSha, content }: Checkout,
   actor: { id: string | null; email: string | null },
   log: (line: string) => Promise<void>,
-  options: { disposable: boolean; seed: string | null }
+  options: { disposable: boolean; runMigrations: boolean; seed: string | null }
 ): Promise<void> {
   await log(`Commit ${commitSha.slice(0, 7)}`)
   for (const note of content.notes) await log(note)
 
-  if (content.migrations.length) {
-    const applied = (await listTenantMigrations(project.slug)).map((m) => m.version)
+  if (!options.runMigrations) await log('Migrations are off for this repository: only edge functions are deployed')
+  else if (content.migrations.length) {
+    const applied = await listTenantMigrations(project.slug)
     const { pending, late } = pendingMigrations(content.migrations, applied)
     if (pending.length && !options.disposable) await log(await createVerifiedDeployBackup(project))
     for (const m of pending) {

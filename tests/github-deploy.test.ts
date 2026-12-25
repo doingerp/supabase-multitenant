@@ -100,9 +100,6 @@ describe('reading a repository', () => {
   })
 
   it('stops on anything it would get wrong', async () => {
-    put({ 'migrations/1_a.sql': 'a', 'migrations/1_b.sql': 'b' })
-    await expect(readSupabaseFolder(dir)).rejects.toThrow(/version 1/)
-    rmSync(path.join(dir, 'migrations'), { recursive: true })
     put({ 'functions/f/index.ts': 'x', 'functions/f/logo.png': Buffer.from([0x89, 0x50, 0xff, 0]) })
     await expect(readSupabaseFolder(dir)).rejects.toThrow(/logo\.png is not a text file/)
     rmSync(path.join(dir, 'functions'), { recursive: true })
@@ -118,9 +115,31 @@ describe('reading a repository', () => {
 
   it('finds what has not run yet, and what is older than the newest that has', () => {
     const all = ['1', '2', '10'].map((version) => ({ version, name: 'x', file: 'x', sql: '' }))
-    const { pending, late } = pendingMigrations(all, ['2'])
+    const { pending, late } = pendingMigrations(all, [{ version: '2', name: 'x' }])
     expect(pending.map((m) => m.version)).toEqual(['1', '10'])
     expect(late.map((m) => m.version)).toEqual(['1'])
+  })
+
+  it('runs every file of one number once, whatever was there first', async () => {
+    put({ 'migrations/5_b.sql': 'b', 'migrations/5_a.sql': 'a', 'migrations/5_c.sql': 'c', 'migrations/6_d.sql': 'd' })
+    const { migrations, notes } = await readSupabaseFolder(dir)
+    expect(migrations.map((m) => m.file)).toEqual(['5_a.sql', '5_b.sql', '5_c.sql', '6_d.sql'])
+    expect(notes).toEqual(['Same migration number, so they run in this order: 5_a.sql, 5_b.sql, 5_c.sql'])
+    const todo = (applied: { version: string; name?: string }[], all = migrations) =>
+      pendingMigrations(all, applied).pending.map((m) => `${m.file}=${m.version}`)
+
+    expect(todo([])).toEqual(['5_a.sql=5', '5_b.sql=5_b', '5_c.sql=5_c', '6_d.sql=6'])
+    // stopped halfway, and a file that joined a number already used
+    expect(todo([{ version: '5', name: 'a' }, { version: '5_b', name: 'b' }])).toEqual(['5_c.sql=5_c', '6_d.sql=6'])
+    expect(todo([{ version: '5', name: 'b' }, { version: '6', name: 'd' }])).toEqual(['5_a.sql=5_a', '5_c.sql=5_c'])
+    // all done, also after the others were removed or renumbered
+    const done = [{ version: '5', name: 'a' }, { version: '5_b', name: 'b' }, { version: '5_c', name: 'c' }, { version: '6', name: 'd' }]
+    expect(todo(done)).toEqual([])
+    expect(todo(done, migrations.filter((m) => m.name === 'c'))).toEqual([])
+    expect(pendingMigrations(migrations, [{ version: '5', name: 'a' }, { version: '6' }]).late.map((m) => m.version)).toEqual(['5_b', '5_c'])
+    // nobody can say which file this was
+    expect(() => todo([{ version: '5', name: 'old' }])).toThrow(/not clear which one ran/)
+    expect(() => todo([{ version: '5' }])).toThrow(/not clear/)
   })
 })
 

@@ -9,6 +9,7 @@ interface Connection {
   directory: string
   publicKey: string
   active: boolean
+  runMigrations: boolean
   prBranches: boolean
 }
 
@@ -26,6 +27,7 @@ interface Deployment {
 interface Plan {
   commitSha: string
   commitMessage: string
+  runMigrations: boolean
   migrations: { version: string; file: string; late: boolean }[]
   functions: { name: string; change: 'new' | 'changed' | 'same'; verifyJwt: boolean }[]
   notes: string[]
@@ -35,6 +37,28 @@ const FIELD = 'w-full rounded-md border border-border bg-background px-3 py-2 fo
 const PRIMARY = 'rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground disabled:opacity-50'
 const PLAIN = 'rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50'
 const STATUS: Record<string, string> = { succeeded: 'text-emerald-400', failed: 'text-red-400' }
+
+/** What a deploy from this repository may change. */
+function DeployChoice({ value, disabled, onChange }: { value: boolean; disabled: boolean; onChange: (runMigrations: boolean) => void }) {
+  const options = [
+    { run: true, title: 'Migrations and edge functions', text: 'New files from migrations change the database, after a backup.' },
+    { run: false, title: 'Only edge functions', text: 'The database is never touched. Best when it already has its tables, such as an imported project.' },
+  ]
+  return (
+    <fieldset className="space-y-2 text-sm">
+      <legend className="mb-1 text-xs text-muted-foreground">What to deploy</legend>
+      {options.map((option) => (
+        <label key={option.title} className="flex items-start gap-2">
+          <input type="radio" name="deploy-choice" className="mt-1" checked={value === option.run} disabled={disabled} onChange={() => onChange(option.run)} />
+          <span>
+            {option.title}
+            <span className="block text-xs text-muted-foreground">{option.text}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
 
 function CopyField({ label, value }: { label: string; value: string }) {
   return (
@@ -56,7 +80,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
 export function ProjectGithub({ projectId, canConnect }: { projectId: string; canConnect: boolean }) {
   const [connection, setConnection] = useState<Connection | null | undefined>(undefined)
   const [deployments, setDeployments] = useState<Deployment[]>([])
-  const [form, setForm] = useState({ repository: '', branch: 'main', directory: 'supabase' })
+  const [form, setForm] = useState({ repository: '', branch: 'main', directory: 'supabase', runMigrations: true })
   const [secret, setSecret] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -123,6 +147,17 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
     if (j) setConnection(j.connection)
   }
 
+  async function setRunMigrations(runMigrations: boolean) {
+    if (runMigrations && connection?.active) {
+      const description = 'Pushes stop deploying until you have checked the repository and run the next deploy yourself.'
+      if (!(await confirmAction({ title: 'Deploy migrations too?', description, action: 'Turn on' }))) return
+    }
+    const j = await send('choice', '', 'PATCH', { runMigrations })
+    if (!j) return
+    setPlan(null)
+    setConnection(j.connection)
+  }
+
   async function check() {
     setPlan(null)
     const j = await send('check', '/check', 'POST')
@@ -137,7 +172,7 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
   }
 
   async function deploy() {
-    if (!plan || !(await send('deploy', '/deploy', 'POST', { commitSha: plan.commitSha }))) return
+    if (!plan || !(await send('deploy', '/deploy', 'POST', { commitSha: plan.commitSha, runMigrations: plan.runMigrations }))) return
     setPlan(null)
     await load()
   }
@@ -151,7 +186,11 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
       <div className="border-b border-border px-5 py-3">
         <h2 className="text-sm font-medium text-foreground">Repository</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          A push to the branch applies new files from <code>migrations</code> and deploys <code>functions</code>.
+          {connection && !connection.runMigrations ? (
+            <>A push to the branch deploys <code>functions</code>. The database is not touched.</>
+          ) : (
+            <>A push to the branch applies new files from <code>migrations</code> and deploys <code>functions</code>.</>
+          )}
         </p>
       </div>
       <div className="space-y-5 px-5 py-4">
@@ -187,8 +226,9 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
                 />
               </label>
             </div>
+            <DeployChoice value={form.runMigrations} disabled={!!busy} onChange={(runMigrations) => setForm({ ...form, runMigrations })} />
             <p className="text-xs text-muted-foreground">
-              Everyone who can push to this branch will be able to change this project&apos;s database and functions.
+              Everyone who can push to this branch will be able to change this project&apos;s {form.runMigrations ? 'database and functions' : 'functions'}.
             </p>
             <button className={PRIMARY} disabled={!!busy || !form.repository} onClick={() => void connect()}>
               Connect repository
@@ -260,6 +300,10 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
               </ol>
             )}
 
+            {canConnect && (
+              <DeployChoice value={connection.runMigrations} disabled={!!busy || running} onChange={(value) => void setRunMigrations(value)} />
+            )}
+
             <button className={PLAIN} disabled={!!busy || running} onClick={() => void check()}>
               {busy === 'check' ? 'Reading the repository…' : 'Check repository'}
             </button>
@@ -290,7 +334,7 @@ export function ProjectGithub({ projectId, canConnect }: { projectId: string; ca
                 </p>
                 <div>
                   <p className="text-xs text-muted-foreground">Migrations to run, after a backup</p>
-                  {plan.migrations.length === 0 && <p>None</p>}
+                  {plan.migrations.length === 0 && <p>{plan.runMigrations ? 'None' : 'None: only edge functions are deployed'}</p>}
                   {plan.migrations.map((m) => (
                     <p key={m.version} className="font-mono text-xs">
                       {m.file}
