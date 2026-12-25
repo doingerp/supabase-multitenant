@@ -133,7 +133,7 @@ model ProjectBackup {
   project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   kind           String    @default("database") // database | storage
-  reason         String?   // deploy: taken before migrations, pruned separately
+  reason         String?   // deploy: taken before migrations; import: made elsewhere. Each pruned separately
   status         String    @default("running")  // running | completed | failed
   fileName       String
   filePath       String
@@ -142,6 +142,8 @@ model ProjectBackup {
   error          String?
   restoreCount   Int       @default(0)
   lastRestoredAt DateTime?
+  offsiteAt      DateTime? // when a copy reached the bucket outside this server
+  offsiteError   String?
   createdAt      DateTime  @default(now())
   completedAt    DateTime?
 

@@ -15,6 +15,7 @@ import {
   createDatabaseBackup,
   pruneBackups,
 } from '@/lib/backup'
+import { offsitePass } from '@/lib/offsite-runtime'
 import {
   DEFAULT_BACKUP_INTERVAL_HOURS,
   projectsDueForBackup,
@@ -93,7 +94,7 @@ export function startBackupSchedulerOnce(): (() => void) | null {
   console.log(`[backup-scheduler] every ${hours}h per project, checking every ${checkMinutes} min`)
 
   const tick = () =>
-    void backupPass(intervalMs).catch((error) =>
+    void backupPass(intervalMs).then(offsitePass).catch((error) =>
       console.error(`[backup-scheduler] pass failed: ${error instanceof Error ? error.message : error}`)
     )
   // First look shortly after boot (not immediately: let the stack settle), then on the interval.

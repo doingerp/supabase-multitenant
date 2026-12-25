@@ -13,6 +13,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   project's answers, which also lets streamed answers arrive as they are written.
 
 ### Fixed
+- Storage backups keep the type and cache setting of each file. Before, a restored image was served as an
+  unknown file. Backups larger than 2 GiB no longer fail at the checksum.
+- An imported dump no longer counts as the daily backup of the project.
 - The AI Assistant no longer fails with `AI_InvalidToolInputError` when a smaller model leaves out how to show
   a SQL result.
 - Saving the Configure page no longer empties the key of the AI Assistant. A project that lost it gets it
@@ -22,6 +25,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edge functions and Studio can reach the project's own API at `SUPABASE_URL`; the gateway refused it.
 
 ### Added
+- **Backups outside this server**: the panel's owner connects an S3-compatible bucket under System
+  administration, and every daily backup is copied there with the project's files and edge functions. A copy
+  can be loaded into any project, also from a new server.
 - **URL Configuration** on the Authentication page, as on Supabase Cloud: the Site URL, and the Redirect URLs
   users may be sent to after signing in, with `*` and `**` patterns. A malformed or fully open pattern is
   refused, because the sign-in service would stop on it or send sessions to any website.

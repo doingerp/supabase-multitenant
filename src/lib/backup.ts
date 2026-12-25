@@ -1,4 +1,4 @@
-import { promises as fs, createWriteStream } from 'fs'
+import { promises as fs, createReadStream, createWriteStream } from 'fs'
 import * as path from 'path'
 import { createHash } from 'crypto'
 import { exec, spawn } from 'child_process'
@@ -19,6 +19,12 @@ import { filterRestoreList, listingHasEndUsers, listingHasStorageObjects } from 
  * Backups are written outside `projects/` so they survive a project being
  * deleted or re-provisioned (see getBackupsBasePath).
  */
+
+/**
+ * Storage keeps the type and cache setting of every file in extended attributes. An archive without
+ * them restores files that are served with the wrong type. Needs GNU tar (see the Dockerfile).
+ */
+export const TAR_XATTRS = ['--xattrs', '--xattrs-include=user.*']
 
 export const BACKUP_KINDS = ['database', 'storage'] as const
 export type BackupKind = (typeof BACKUP_KINDS)[number]
@@ -138,6 +144,8 @@ export interface BackupJson {
   lastRestoredAt: string | null
   createdAt: string
   completedAt: string | null
+  offsiteAt: string | null
+  offsiteError: string | null
 }
 
 /** Prisma returns BigInt for sizeBytes, which JSON.stringify refuses. */
@@ -154,6 +162,8 @@ export function serializeBackup(row: {
   lastRestoredAt: Date | null
   createdAt: Date
   completedAt: Date | null
+  offsiteAt?: Date | null
+  offsiteError?: string | null
 }): BackupJson {
   let size: number | string | null = null
   if (row.sizeBytes !== null) {
@@ -175,6 +185,8 @@ export function serializeBackup(row: {
     lastRestoredAt: row.lastRestoredAt ? row.lastRestoredAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    offsiteAt: row.offsiteAt ? row.offsiteAt.toISOString() : null,
+    offsiteError: row.offsiteError ?? null,
   }
 }
 
@@ -307,9 +319,9 @@ export async function publicTableCount(slug: string): Promise<number> {
 }
 
 async function sha256File(filePath: string): Promise<string> {
+  // In pieces: a backup can be larger than the memory, and than what readFile accepts.
   const hash = createHash('sha256')
-  const data = await fs.readFile(filePath)
-  hash.update(data)
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk)
   return hash.digest('hex')
 }
 
@@ -485,9 +497,10 @@ export async function createStorageBackup(project: {
     throw new Error(`Storage volume not found for ${project.slug}: ${volumePath}`)
   }
 
-  const { code, stderr } = await run('tar', ['czf', filePath, '-C', volumePath, '.'])
+  const { code, stderr } = await run('tar', ['czf', filePath, ...TAR_XATTRS, '-C', volumePath, '.'])
 
-  if (code !== 0) {
+  // 1 is GNU tar's "a file changed while it was read", normal for a project in use.
+  if (code !== 0 && code !== 1) {
     await fs.rm(filePath, { force: true })
     await prisma.projectBackup.update({
       where: { id: row.id },
@@ -535,6 +548,7 @@ export async function importDatabaseBackup(
     data: {
       projectId: project.id,
       kind: 'database',
+      reason: 'import', // not this project's daily backup
       status: 'completed',
       fileName,
       filePath,
@@ -568,6 +582,7 @@ export async function importStorageBackup(
     data: {
       projectId: project.id,
       kind: 'storage',
+      reason: 'import',
       status: 'completed',
       fileName,
       filePath,
@@ -738,7 +753,7 @@ export async function restoreStorageBackup(
   const volumePath = path.join(getProjectVolumesPath(target.slug), 'storage')
   await fs.mkdir(volumePath, { recursive: true })
 
-  const { code, stderr } = await run('tar', ['xzf', backup.filePath, '-C', volumePath])
+  const { code, stderr } = await run('tar', ['xzf', backup.filePath, ...TAR_XATTRS, '-C', volumePath])
   if (code !== 0) throw new Error(`Storage restore failed for ${target.slug}: ${stderr.slice(-400)}`)
 
   // The archive preserves the SOURCE's tenant directory (`<bucket>/<source-slug>/...`), but the

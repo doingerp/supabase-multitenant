@@ -59,6 +59,23 @@ Other endpoints:
 | `POST /api/projects/<id>/backups/<backupId>/restore` | restore (see below) |
 | `POST /api/system/backups/run` | back up **all** active projects (cron entry point) |
 
+## Copies outside this server
+
+The panel's owner connects an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, …) under
+**System administration → Backups outside this server**. Saving tests the key by writing, listing and
+deleting one small file. After that the newest backup of every project is copied by itself, and a failed
+copy is tried again every 15 minutes and shown on the project's Backups page.
+
+One copy is three files, `<folder>/<slug>/<slug>_<database|storage|functions>_<stamp>`. The database is sent
+last, so a copy that has it is complete. The oldest copies beyond *Copies to keep* are deleted.
+
+**After losing the server:** install the panel, connect the same bucket, create a project, press **Load** on
+its database and files, and restore both on the project's Backups page. Edge functions can be downloaded.
+
+- Not copied: project keys, function secrets and the panel's own database. Keep those yourself; a new
+  project has new API keys.
+- The files are not encrypted by the panel. Use a private bucket and a key that opens only that bucket.
+
 ## Restoring
 
 ```bash
@@ -126,6 +143,4 @@ Storage was verified separately: an object placed in the source volume
   `wal-g`. What is implemented today is scheduled **logical** dumps with retention. Logical
   dumps give restore-to-a-point-in-the-past only at backup granularity; sub-second PITR needs
   continuous WAL archiving, which is a separate piece of work.
-- **Off-host copies** — backups currently live on the same machine as the stack.
 - **Encryption at rest** for backup artifacts.
-- **Restoring a `storage` archive** back into a project (only backup is implemented so far).

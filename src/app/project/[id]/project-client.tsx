@@ -37,6 +37,8 @@ type BackupRow = {
   sizeBytes: number | string | null
   createdAt: string
   restoreCount: number
+  offsiteAt: string | null
+  offsiteError: string | null
 }
 
 const STATUS_TONE: Record<string, string> = {
@@ -572,6 +574,8 @@ export function ProjectClient({
                     <div className="text-xs text-muted-foreground">
                       {b.kind} · {humanBytes(b.sizeBytes)} · {new Date(b.createdAt).toLocaleString()}
                       {b.restoreCount > 0 ? ` · restored ${b.restoreCount}×` : ''}
+                      {b.offsiteAt && <span className="text-emerald-300"> · also outside this server</span>}
+                      {b.offsiteError && <span className="text-amber-300"> · no copy outside: {b.offsiteError}</span>}
                     </div>
                   </div>
                   {can('backup:restore') && (

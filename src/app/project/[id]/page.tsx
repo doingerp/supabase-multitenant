@@ -184,6 +184,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           sizeBytes: b.sizeBytes,
           createdAt: b.createdAt,
           restoreCount: b.restoreCount,
+          offsiteAt: b.offsiteAt,
+          offsiteError: b.offsiteError,
         }))}
       />
     </div>

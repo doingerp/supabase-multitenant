@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation'
 
 import { AppTopbar } from '@/components/app-topbar'
+import { OffsiteBackups } from '@/components/offsite-backups'
 import { getSessionUser } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { isSystemAdmin } from '@/lib/system-admin'
@@ -110,6 +111,9 @@ export default async function AdminPage() {
             )}
           </div>
         </section>
+
+        {/* The bucket's key opens the data of every project, so only the owner of the panel sees it. */}
+        {record.role === 'owner' && <OffsiteBackups projects={projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug }))} />}
 
         <section>
           <h2 className="text-lg font-semibold">Accounts</h2>
